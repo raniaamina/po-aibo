@@ -91,7 +91,7 @@ async def live_stream(req: LiveRequest):
                 yield f"data: {data}\n\n"
             yield 'data: {"done": true}\n\n'
         except Exception as e:
-            yield f'data: {{"error": "{str(e)}"}}\n\n'
+            yield f"data: {json.dumps({'error': str(e)})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
