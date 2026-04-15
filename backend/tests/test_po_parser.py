@@ -1,6 +1,7 @@
-import tempfile, os
+import tempfile
 from pathlib import Path
 import pytest
+from backend.services.po_parser import parse_po_file, save_po_file
 
 SAMPLE_PO = """
 msgid ""
@@ -23,32 +24,28 @@ def _write_po(content: str) -> Path:
     f.close()
     return Path(f.name)
 
-def test_parse_returns_entries(tmp_path):
+def test_parse_returns_entries():
     path = _write_po(SAMPLE_PO)
-    from backend.services.po_parser import parse_po_file
     entries = parse_po_file(path)
     msgids = [e["msgid"] for e in entries]
     assert "Hello" in msgids
     assert "Submit" in msgids
 
-def test_parse_marks_translated(tmp_path):
+def test_parse_marks_translated():
     path = _write_po(SAMPLE_PO)
-    from backend.services.po_parser import parse_po_file
     entries = parse_po_file(path)
     submit = next(e for e in entries if e["msgid"] == "Submit")
     assert submit["msgstr"] == "Kirim"
     assert submit["translated"] is True
 
-def test_parse_marks_untranslated(tmp_path):
+def test_parse_marks_untranslated():
     path = _write_po(SAMPLE_PO)
-    from backend.services.po_parser import parse_po_file
     entries = parse_po_file(path)
     hello = next(e for e in entries if e["msgid"] == "Hello")
     assert hello["translated"] is False
 
 def test_save_po_updates_msgstr(tmp_path):
     path = _write_po(SAMPLE_PO)
-    from backend.services.po_parser import parse_po_file, save_po_file
     entries = parse_po_file(path)
     for e in entries:
         if e["msgid"] == "Hello":
