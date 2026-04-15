@@ -4,15 +4,17 @@ from openai import AsyncOpenAI
 from .base import BaseLLMProvider
 
 class LMStudioProvider(BaseLLMProvider):
-    def __init__(self, base_url: str = "http://localhost:1234", api_key: str = "lm-studio"):
+    def __init__(self, base_url: str = "http://localhost:1234", api_key: str = "lm-studio", model: str = ""):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key or "lm-studio"
 
     async def list_models(self) -> list[str]:
+        # base_url may include /v1 suffix (OpenAI-compat path) — strip it to reach native API
+        root = self.base_url.removesuffix("/v1")
         async with httpx.AsyncClient(timeout=5) as client:
-            r = await client.get(f"{self.base_url}/v1/models")
+            r = await client.get(f"{root}/api/v1/models")
             r.raise_for_status()
-            return [m["id"] for m in r.json().get("data", [])]
+            return [m["key"] for m in r.json().get("models", []) if m.get("type") == "llm"]
 
     def _client(self) -> AsyncOpenAI:
         return AsyncOpenAI(base_url=f"{self.base_url}/v1", api_key=self.api_key)

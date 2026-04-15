@@ -4,7 +4,7 @@ from openai import AsyncOpenAI
 from .base import BaseLLMProvider
 
 class OllamaProvider(BaseLLMProvider):
-    def __init__(self, base_url: str = "http://localhost:11434", api_key: str = "ollama"):
+    def __init__(self, base_url: str = "http://localhost:11434", api_key: str = "ollama", model: str = ""):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key or "ollama"
 
