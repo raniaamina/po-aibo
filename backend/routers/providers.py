@@ -1,0 +1,65 @@
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+import backend.config as config
+from backend.services.providers import build_provider
+
+router = APIRouter(prefix="/providers", tags=["providers"])
+
+
+class ProviderConfig(BaseModel):
+    id: str
+    type: str
+    label: str
+    base_url: str = ""
+    api_key: str = ""
+    model: str = ""
+
+
+@router.get("/")
+def list_providers():
+    settings = config.load_settings()
+    return settings.get("providers", [])
+
+
+@router.post("/")
+def save_provider(provider: ProviderConfig):
+    settings = config.load_settings()
+    providers = settings.get("providers", [])
+    existing = next((i for i, p in enumerate(providers) if p["id"] == provider.id), None)
+    if existing is not None:
+        providers[existing] = provider.model_dump()
+    else:
+        providers.append(provider.model_dump())
+    settings["providers"] = providers
+    config.save_settings(settings)
+    return provider
+
+
+@router.delete("/{provider_id}")
+def delete_provider(provider_id: str):
+    settings = config.load_settings()
+    settings["providers"] = [p for p in settings.get("providers", []) if p["id"] != provider_id]
+    config.save_settings(settings)
+    return {"deleted": provider_id}
+
+
+@router.get("/{provider_id}/models")
+async def get_models(provider_id: str):
+    settings = config.load_settings()
+    provider_cfg = next((p for p in settings.get("providers", []) if p["id"] == provider_id), None)
+    if not provider_cfg:
+        raise HTTPException(404, "Provider not found")
+    try:
+        provider = build_provider(provider_cfg)
+        models = await provider.list_models()
+        return {"models": models}
+    except Exception as e:
+        raise HTTPException(503, f"Could not reach provider: {e}")
+
+
+@router.post("/active/{provider_id}")
+def set_active_provider(provider_id: str):
+    settings = config.load_settings()
+    settings["active_provider"] = provider_id
+    config.save_settings(settings)
+    return {"active_provider": provider_id}
