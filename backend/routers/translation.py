@@ -51,6 +51,7 @@ class LiveRequest(BaseModel):
     filename: str
     project: str
     msgid: str
+    msgid_plural: str = ""
     model: str = ""
 
 
@@ -113,7 +114,7 @@ async def live_stream(req: LiveRequest):
 
     async def event_stream():
         try:
-            async for token in provider.stream_translate(system_prompt, build_user_message(req.msgid), model):
+            async for token in provider.stream_translate(system_prompt, build_user_message(req.msgid, req.msgid_plural), model):
                 data = json.dumps({"token": token})
                 yield f"data: {data}\n\n"
             yield 'data: {"done": true}\n\n'
@@ -145,7 +146,7 @@ async def mass_translate(req: MassRequest):
             results.append(entry)
             continue
         try:
-            translated = await provider.translate(system_prompt, build_user_message(entry["msgid"]), model)
+            translated = await provider.translate(system_prompt, build_user_message(entry["msgid"], entry.get("msgid_plural", "")), model)
             entry["msgstr"] = translated
             entry["status"] = "translated"
         except Exception as e:

@@ -77,6 +77,7 @@ export default function LiveTranslation() {
           filename: decodedFilename,
           project,
           msgid: entryList[idx].msgid,
+          msgid_plural: entryList[idx].msgid_plural || '',
           model: '',
         }),
       })
@@ -147,9 +148,9 @@ export default function LiveTranslation() {
     window.location.href = `/api/files/${encodeURIComponent(outName)}/download`
   }
 
-  const progress = entries.length > 0 ? Math.round((currentIdx / entries.length) * 100) : 0
+  const translatedCount = entries.filter(e => e.msgstr || results.some(r => r.msgid === e.msgid && r.status === 'approved')).length
+  const progress = entries.length > 0 ? Math.round((translatedCount / entries.length) * 100) : 0
   const currentEntry = entries[currentIdx]
-  const currentMsgid = currentEntry?.msgid
 
   if (loading) return <div style={{ padding: '2rem' }}>Loading entries...</div>
   if (error) return <div style={{ padding: '2rem', color: '#f44336' }}>Error: {error} <button onClick={() => navigate('/')}>Back</button></div>
@@ -158,12 +159,18 @@ export default function LiveTranslation() {
   return (
     <div style={{ display: 'flex', height: 'calc(100vh - 0px)', overflow: 'hidden' }}>
       {/* Left: PO raw viewer */}
-      <div style={{ width: '45%', borderRight: '1px solid #e0e0e0', overflow: 'auto', background: '#fafafa', fontFamily: 'monospace', fontSize: 12 }}>
-        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #e0e0e0', fontSize: 11, color: '#888', fontFamily: 'sans-serif', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>
+      <div style={{ width: '45%', borderRight: '1px solid #e0e0e0', display: 'flex', flexDirection: 'column', background: '#fafafa', fontFamily: 'monospace', fontSize: 12 }}>
+        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #e0e0e0', fontSize: 11, color: '#888', fontFamily: 'sans-serif', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, flexShrink: 0 }}>
           {decodedFilename} — raw
         </div>
-        <div style={{ padding: '0.5rem 0' }}>
-          <PoViewer content={rawContent} activeMsgid={currentMsgid} highlightRef={highlightRef} />
+        <div style={{ flex: 1, overflow: 'auto' }}>
+          <PoViewer
+            content={rawContent}
+            entries={entries}
+            activeIdx={currentIdx}
+            highlightRef={highlightRef}
+            onClickEntry={idx => startEntry(entries, idx)}
+          />
         </div>
       </div>
 
@@ -179,11 +186,16 @@ export default function LiveTranslation() {
             <>
               <div style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#666' }}>
                 <span>{decodedFilename}</span>
-                <span>Entry {currentIdx + 1} of {entries.length} ({progress}%)</span>
+                <span>Entry {currentIdx + 1} of {entries.length} — {translatedCount} translated ({progress}%)</span>
               </div>
-              <div style={{ height: 4, background: '#e0e0e0', borderRadius: 2, marginBottom: '1.5rem' }}>
+              <div style={{ height: 4, background: '#e0e0e0', borderRadius: 2, marginBottom: '0.75rem' }}>
                 <div style={{ height: 4, background: '#4caf50', width: `${progress}%`, borderRadius: 2, transition: 'width 0.3s' }} />
               </div>
+              <JumpToolbar
+                entries={entries}
+                currentIdx={currentIdx}
+                onJump={idx => startEntry(entries, idx)}
+              />
 
               {mode === 'review-existing' ? (
                 <ExistingEntryCard
@@ -225,47 +237,73 @@ export default function LiveTranslation() {
   )
 }
 
-// Renders raw PO content line by line, highlighting the block containing activeMsgid
-function PoViewer({ content, activeMsgid, highlightRef }) {
-  if (!content) return <div style={{ padding: '1rem', color: '#aaa' }}>No content</div>
-
-  const lines = content.split('\n')
-
-  // Find the line range of the active msgid block
-  let blockStart = -1
-  let blockEnd = -1
-  if (activeMsgid) {
-    const needle = `msgid "${activeMsgid.replace(/"/g, '\\"')}"`
+// Build index: for each entry msgid, find its line range in the raw content
+function buildEntryLineMap(lines, entries) {
+  // Map from msgid → { start, end, entryIdx }
+  const map = []
+  for (let ei = 0; ei < entries.length; ei++) {
+    const msgid = entries[ei].msgid
+    const needle = `msgid "${msgid.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i] === needle || lines[i].startsWith(needle)) {
-        blockStart = i
-        // Find end: next blank line or next msgid
+      if (lines[i] === needle || lines[i].startsWith(needle + '"') || lines[i] === needle) {
+        let end = lines.length - 1
         for (let j = i + 1; j < lines.length; j++) {
-          if (lines[j] === '' || lines[j].startsWith('msgid ')) {
-            blockEnd = j - 1
+          if (lines[j] === '' || (lines[j].startsWith('msgid ') && j > i)) {
+            end = j - 1
             break
           }
         }
-        if (blockEnd === -1) blockEnd = lines.length - 1
+        map.push({ entryIdx: ei, start: i, end })
         break
       }
     }
   }
+  return map
+}
+
+function PoViewer({ content, entries, activeIdx, highlightRef, onClickEntry }) {
+  if (!content) return <div style={{ padding: '1rem', color: '#aaa' }}>No content</div>
+
+  const lines = content.split('\n')
+  const entryMap = buildEntryLineMap(lines, entries)
+
+  // line → { entryIdx, inBlock }
+  const lineToEntry = new Array(lines.length).fill(null)
+  for (const { entryIdx, start, end } of entryMap) {
+    for (let i = start; i <= end; i++) {
+      lineToEntry[i] = entryIdx
+    }
+  }
+
+  const activeBlock = entryMap.find(e => e.entryIdx === activeIdx)
 
   return (
     <table style={{ borderCollapse: 'collapse', width: '100%' }}>
       <tbody>
         {lines.map((line, i) => {
-          const inBlock = blockStart !== -1 && i >= blockStart && i <= blockEnd
-          const isFirst = i === blockStart
+          const entryIdx = lineToEntry[i]
+          const isActive = activeBlock && i >= activeBlock.start && i <= activeBlock.end
+          const isBlockStart = activeBlock && i === activeBlock.start
+          const isEntryStart = entryMap.find(e => e.start === i)
+          const entryNum = isEntryStart ? isEntryStart.entryIdx + 1 : null
+          const isClickable = entryIdx !== null
+
           return (
             <tr
               key={i}
-              ref={isFirst ? highlightRef : null}
-              style={{ background: inBlock ? '#fff9c4' : 'transparent' }}
+              ref={isBlockStart ? highlightRef : null}
+              onClick={isClickable ? () => onClickEntry(entryIdx) : undefined}
+              style={{
+                background: isActive ? '#fff9c4' : isClickable ? 'transparent' : 'transparent',
+                cursor: isClickable ? 'pointer' : 'default',
+              }}
+              onMouseEnter={e => { if (isClickable) e.currentTarget.style.background = isActive ? '#fff176' : '#f0f0f0' }}
+              onMouseLeave={e => { e.currentTarget.style.background = isActive ? '#fff9c4' : 'transparent' }}
             >
-              <td style={{ padding: '1px 8px', color: '#bbb', userSelect: 'none', textAlign: 'right', minWidth: 36, borderRight: '1px solid #e8e8e8', fontSize: 11 }}>
-                {i + 1}
+              <td style={{ padding: '1px 6px', color: '#bbb', userSelect: 'none', textAlign: 'right', minWidth: 28, borderRight: '1px solid #e8e8e8', fontSize: 10 }}>
+                {entryNum != null
+                  ? <span style={{ color: '#999', fontWeight: 600 }}>#{entryNum}</span>
+                  : null}
               </td>
               <td style={{ padding: '1px 12px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: lineColor(line) }}>
                 {line || '\u00a0'}
@@ -284,6 +322,58 @@ function lineColor(line) {
   if (line.startsWith('msgstr')) return '#2e7d32'
   if (line.startsWith('"')) return '#555'
   return '#333'
+}
+
+function JumpToolbar({ entries, currentIdx, onJump }) {
+  const [jumpInput, setJumpInput] = useState('')
+
+  // Find last translated entry index
+  const lastTranslatedIdx = (() => {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].msgstr) return i
+    }
+    return -1
+  })()
+
+  function handleJumpSubmit(e) {
+    e.preventDefault()
+    const n = parseInt(jumpInput, 10)
+    if (!isNaN(n) && n >= 1 && n <= entries.length) {
+      onJump(n - 1)
+      setJumpInput('')
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap' }}>
+      {lastTranslatedIdx >= 0 && (
+        <button
+          onClick={() => onJump(lastTranslatedIdx)}
+          title={`Jump to last translated: entry ${lastTranslatedIdx + 1}`}
+          style={{ fontSize: 12, padding: '0.3rem 0.75rem', border: '1px solid #ddd', borderRadius: 4, background: '#f5f5f5', cursor: 'pointer', color: '#555' }}
+        >
+          ↩ Last translated (#{lastTranslatedIdx + 1})
+        </button>
+      )}
+      <form onSubmit={handleJumpSubmit} style={{ display: 'flex', gap: '0.25rem' }}>
+        <input
+          type="number"
+          min={1}
+          max={entries.length}
+          value={jumpInput}
+          onChange={e => setJumpInput(e.target.value)}
+          placeholder={`Go to # (1–${entries.length})`}
+          style={{ width: 140, fontSize: 12, padding: '0.3rem 0.5rem', border: '1px solid #ddd', borderRadius: 4 }}
+        />
+        <button
+          type="submit"
+          style={{ fontSize: 12, padding: '0.3rem 0.75rem', border: '1px solid #ddd', borderRadius: 4, background: '#f5f5f5', cursor: 'pointer', color: '#555' }}
+        >
+          Go
+        </button>
+      </form>
+    </div>
+  )
 }
 
 function ExistingEntryCard({ entry, onKeep, onRetranslate, onSkip }) {

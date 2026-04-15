@@ -27,8 +27,15 @@ def build_system_prompt(
     return "\n".join(lines)
 
 
-def build_user_message(text: str) -> str:
+def build_user_message(text: str, msgid_plural: str = "") -> str:
     """Wrap source text so the model treats it as text-to-translate, not a command."""
+    if msgid_plural:
+        return (
+            f'Terjemahkan teks berikut (bentuk tunggal dari entri plural):\n'
+            f'Singular: "{text}"\n'
+            f'Plural: "{msgid_plural}"\n'
+            f'Kembalikan hanya terjemahan bentuk tunggal.'
+        )
     return f'Terjemahkan teks berikut:\n"{text}"'
 
 
