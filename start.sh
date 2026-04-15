@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 echo "Starting po-aibo backend on port 8000..."
 cd "$ROOT"
-.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload &
+venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload &
 BACKEND_PID=$!
 
 echo "Starting po-aibo frontend on port 5173..."

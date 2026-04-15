@@ -21,8 +21,8 @@ A local GUI tool for translating PO (Gettext) files with LLM assistance.
 ### 1. Create a virtual environment and install Python dependencies
 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt
+python -m venv venv
+venv/bin/pip install -r requirements.txt
 ```
 
 ### 2. Install frontend dependencies
@@ -42,7 +42,7 @@ Then open **http://localhost:5173** in your browser.
 Or start them separately:
 ```bash
 # Backend
-.venv/bin/uvicorn backend.main:app --reload --port 8000
+venv/bin/uvicorn backend.main:app --reload --port 8000
 
 # Frontend (in another terminal)
 cd frontend && npm run dev
@@ -84,5 +84,5 @@ Configure providers in Settings → Providers.
 
 ```bash
 # Run backend tests
-.venv/bin/python -m pytest backend/tests/ -v
+venv/bin/python -m pytest backend/tests/ -v
 ```
