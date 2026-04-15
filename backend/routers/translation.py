@@ -124,41 +124,70 @@ async def live_stream(req: LiveRequest):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
+# In-memory stop flags per project
+_stop_flags: dict[str, bool] = {}
+
+
+@router.post("/mass/stop/{project}")
+def stop_mass_translate(project: str):
+    _stop_flags[project] = True
+    return {"stopped": project}
+
+
 @router.post("/mass/start")
 async def mass_translate(req: MassRequest):
-    """Translate all entries in a PO file, save session progress."""
+    """Translate all entries, streaming SSE progress events."""
     provider, settings, provider_cfg = _get_active_provider()
     system_prompt = _build_prompt(settings, req.project)
     model = req.model or provider_cfg.get("model", "")
 
     safe_name = Path(req.filename).name
-    path = (_uploads_dir() / safe_name).resolve()
-    if not path.is_relative_to(_uploads_dir().resolve()):
+    source_path = (_uploads_dir() / safe_name).resolve()
+    if not source_path.is_relative_to(_uploads_dir().resolve()):
         raise HTTPException(400, "Invalid filename")
-    if not path.exists():
+    if not source_path.exists():
         raise HTTPException(404, "PO file not found")
+    out_name = safe_name.replace(".po", "-translated.po")
+    out_path = _uploads_dir() / out_name
+    load_path = out_path if out_path.exists() else source_path
 
-    entries = parse_po_file(path)
-    results = []
-    for entry in entries:
-        if entry["translated"]:
-            entry["status"] = "skipped_already_translated"
-            results.append(entry)
-            continue
-        try:
-            translated = await provider.translate(system_prompt, build_user_message(entry["msgid"], entry.get("msgid_plural", "")), model)
-            entry["msgstr"] = translated
-            entry["status"] = "translated"
-        except Exception as e:
-            entry["status"] = "failed"
-            entry["error"] = str(e)
-        results.append(entry)
+    entries = parse_po_file(load_path)
+    _stop_flags[req.project] = False
 
-    save_session(req.project, {"filename": req.filename, "entries": results})
-    return {
-        "total": len(results),
-        "translated": sum(1 for e in results if e["status"] == "translated"),
-    }
+    async def event_stream():
+        results = []
+        total = len(entries)
+        yield f"data: {json.dumps({'total': total})}\n\n"
+
+        for i, entry in enumerate(entries):
+            if _stop_flags.get(req.project):
+                save_session(req.project, {"filename": req.filename, "entries": results})
+                yield f"data: {json.dumps({'stopped': True, 'done': True})}\n\n"
+                return
+
+            if entry["translated"]:
+                entry["status"] = "skipped_already_translated"
+                results.append(entry)
+            else:
+                try:
+                    translated = await provider.translate(
+                        system_prompt,
+                        build_user_message(entry["msgid"], entry.get("msgid_plural", "")),
+                        model,
+                    )
+                    entry["msgstr"] = translated
+                    entry["status"] = "translated"
+                except Exception as e:
+                    entry["status"] = "failed"
+                    entry["error"] = str(e)
+                results.append(entry)
+
+            yield f"data: {json.dumps({'index': i, 'total': total, 'entry': entry})}\n\n"
+
+        save_session(req.project, {"filename": req.filename, "entries": results})
+        yield f"data: {json.dumps({'done': True, 'total': total})}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 @router.get("/mass/session/{project}")

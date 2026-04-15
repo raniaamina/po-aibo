@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { massTranslate, getMassSession, exportTranslated } from '../api'
+import { massTranslateStream, stopMassTranslate, getMassSession, exportTranslated } from '../api'
 
 const STATUS_STYLE = {
   translated: { background: '#e8f5e9' },
@@ -15,33 +15,70 @@ export default function MassTranslation() {
   const decodedFilename = decodeURIComponent(filename)
   const project = decodedFilename.replace('.po', '')
 
-  const [phase, setPhase] = useState('idle')
+  const [phase, setPhase] = useState('idle') // idle | resume-prompt | translating | review
   const [entries, setEntries] = useState([])
+  const [cachedSession, setCachedSession] = useState(null)
+  const [progress, setProgress] = useState({ done: 0, total: 0, current: '' })
   const [error, setError] = useState('')
 
   useEffect(() => {
     getMassSession(project).then(session => {
-      if (session) {
-        setEntries(session.entries)
-        setPhase('review')
+      if (session?.entries?.length) {
+        setCachedSession(session)
+        setPhase('resume-prompt')
       }
     })
   }, [project])
 
+  function resumeSession() {
+    setEntries(cachedSession.entries)
+    setPhase('review')
+  }
+
   async function startTranslation() {
     setPhase('translating')
     setError('')
+    setProgress({ done: 0, total: 0, current: '' })
+    setEntries([])
+
     try {
-      await massTranslate(decodedFilename, project)
-      const session = await getMassSession(project)
-      if (session) {
-        setEntries(session.entries)
-        setPhase('review')
+      const response = await massTranslateStream(decodedFilename, project)
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      const accumulated = []
+
+      while (true) {
+        const { done: rdone, value } = await reader.read()
+        if (rdone) break
+        const chunk = decoder.decode(value, { stream: true })
+        for (const line of chunk.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const msg = JSON.parse(line.slice(6))
+            if (msg.total && !msg.done) {
+              setProgress(p => ({ ...p, total: msg.total }))
+            }
+            if (msg.entry !== undefined) {
+              accumulated.push(msg.entry)
+              setEntries([...accumulated])
+              setProgress({ done: msg.index + 1, total: msg.total, current: msg.entry.msgid })
+            }
+            if (msg.done) {
+              setPhase('review')
+              return
+            }
+          } catch { /* partial line */ }
+        }
       }
     } catch (e) {
       setError(e.message)
       setPhase('idle')
     }
+  }
+
+  async function handleStop() {
+    await stopMassTranslate(project)
+    // phase will switch to review once stream emits done
   }
 
   function updateEntry(idx, newMsgstr) {
@@ -54,7 +91,9 @@ export default function MassTranslation() {
   }
 
   const translated = entries.filter(e => e.status === 'translated').length
+  const skipped = entries.filter(e => e.status === 'skipped_already_translated').length
   const failed = entries.filter(e => e.status === 'failed').length
+  const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0
 
   return (
     <div style={{ padding: '2rem', maxWidth: 900, margin: '0 auto' }}>
@@ -75,27 +114,71 @@ export default function MassTranslation() {
         </div>
       )}
 
+      {phase === 'resume-prompt' && (
+        <div style={{ padding: '2rem', background: '#fff8e1', border: '1px solid #ffe082', borderRadius: 8 }}>
+          <p style={{ margin: '0 0 0.5rem', fontWeight: 600 }}>Previous session found</p>
+          <p style={{ margin: '0 0 1.5rem', color: '#555', fontSize: 14 }}>
+            {cachedSession.entries.filter(e => e.status === 'translated').length} of {cachedSession.entries.length} entries translated.
+            Resume to review, or start fresh to retranslate.
+          </p>
+          <div style={{ display: 'flex', gap: '0.75rem' }}>
+            <button
+              onClick={resumeSession}
+              style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.6rem 1.5rem', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
+            >
+              Resume
+            </button>
+            <button
+              onClick={startTranslation}
+              style={{ background: 'none', border: '1px solid #999', color: '#555', padding: '0.6rem 1.5rem', borderRadius: 4, cursor: 'pointer' }}
+            >
+              Start fresh
+            </button>
+          </div>
+        </div>
+      )}
+
       {phase === 'translating' && (
-        <div style={{ textAlign: 'center', padding: '3rem', background: '#f5f5f5', borderRadius: 8 }}>
-          <div style={{ fontSize: 48, marginBottom: '1rem' }}>⏳</div>
-          <p>Translating all entries... Please wait.</p>
+        <div style={{ padding: '2rem', background: '#f5f5f5', borderRadius: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>
+              {progress.done} / {progress.total || '…'} entries
+              {translated > 0 && ` · ${translated} translated`}
+              {skipped > 0 && ` · ${skipped} skipped`}
+              {failed > 0 && ` · ${failed} failed`}
+            </span>
+            <button
+              onClick={handleStop}
+              style={{ background: '#f44336', color: 'white', border: 'none', padding: '0.4rem 1rem', borderRadius: 4, cursor: 'pointer', fontSize: 13 }}
+            >
+              Stop
+            </button>
+          </div>
+          <div style={{ height: 8, background: '#e0e0e0', borderRadius: 4, marginBottom: '0.75rem', overflow: 'hidden' }}>
+            <div style={{ height: 8, background: '#2196f3', width: `${pct}%`, borderRadius: 4, transition: 'width 0.3s' }} />
+          </div>
+          <div style={{ fontSize: 12, color: '#888', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {progress.current ? `Translating: "${progress.current}"` : 'Starting…'}
+          </div>
         </div>
       )}
 
       {error && <p style={{ color: '#f44336', marginTop: '1rem' }}>Error: {error}</p>}
 
-      {phase === 'review' && (
+      {(phase === 'review' || (phase === 'translating' && entries.length > 0)) && (
         <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '1.5rem 0 1rem' }}>
             <span style={{ color: '#666', fontSize: 14 }}>
-              {translated} translated · {failed} failed · {entries.length} total
+              {translated} translated · {skipped} skipped · {failed} failed · {entries.length} total
             </span>
-            <button
-              onClick={handleExport}
-              style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.5rem 1.5rem', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
-            >
-              Export PO File
-            </button>
+            {phase === 'review' && (
+              <button
+                onClick={handleExport}
+                style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.5rem 1.5rem', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
+              >
+                Export PO File
+              </button>
+            )}
           </div>
 
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>

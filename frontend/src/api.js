@@ -107,12 +107,16 @@ export async function saveRules(scope, content) {
   return r.json()
 }
 
-export async function massTranslate(filename, project, model = '') {
-  const r = await fetch(`${BASE}/translate/mass/start`, {
+export function massTranslateStream(filename, project, model = '') {
+  return fetch(`${BASE}/translate/mass/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename, project, model }),
   })
+}
+
+export async function stopMassTranslate(project) {
+  const r = await fetch(`${BASE}/translate/mass/stop/${encodeURIComponent(project)}`, { method: 'POST' })
   return r.json()
 }
 
