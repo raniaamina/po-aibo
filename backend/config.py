@@ -20,8 +20,11 @@ def load_settings() -> dict:
     path = _settings_path()
     if not path.exists():
         return dict(_DEFAULTS)
-    with path.open() as f:
-        data = json.load(f)
+    try:
+        with path.open() as f:
+            data = json.load(f)
+    except json.JSONDecodeError:
+        return dict(_DEFAULTS)
     return {**_DEFAULTS, **data}
 
 def save_settings(data: dict) -> None:
