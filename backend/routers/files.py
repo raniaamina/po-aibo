@@ -29,7 +29,7 @@ async def upload_po(file: UploadFile = File(...)):
 
 @router.get("/")
 def list_files():
-    return [f.name for f in _uploads_dir().glob("*.po")]
+    return [f.name for f in _uploads_dir().glob("*.po") if not f.stem.endswith("-translated")]
 
 
 @router.delete("/{filename}")
@@ -41,6 +41,16 @@ def delete_file(filename: str):
         raise HTTPException(404, "File not found")
     path.unlink()
     return {"deleted": filename}
+
+
+@router.get("/{filename}/raw")
+def raw_file(filename: str):
+    path = (_uploads_dir() / filename).resolve()
+    if not path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
+    if not path.exists():
+        raise HTTPException(404, "File not found")
+    return {"content": path.read_text(encoding="utf-8")}
 
 
 @router.get("/{filename}/download")

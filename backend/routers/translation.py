@@ -5,7 +5,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import backend.config as config
 from backend.services.po_parser import parse_po_file, save_po_file
-from backend.services.prompt_builder import build_system_prompt
+from backend.services.prompt_builder import build_system_prompt, build_user_message
 from backend.services.glossary_service import load_glossary, merge_glossaries
 from backend.services.rules_service import load_rules
 from backend.services.session_service import load_session, save_session
@@ -65,16 +65,43 @@ class SaveRequest(BaseModel):
     entries: list[dict]
 
 
+class ApproveRequest(BaseModel):
+    filename: str
+    msgid: str
+    msgstr: str
+
+
 @router.get("/live/entries")
 def get_entries(filename: str):
     safe_name = Path(filename).name
-    path = (_uploads_dir() / safe_name).resolve()
-    if not path.is_relative_to(_uploads_dir().resolve()):
+    source_path = (_uploads_dir() / safe_name).resolve()
+    if not source_path.is_relative_to(_uploads_dir().resolve()):
         raise HTTPException(400, "Invalid filename")
-    if not path.exists():
+    if not source_path.exists():
         raise HTTPException(404, "File not found")
-    entries = parse_po_file(path)
-    return [e for e in entries if not e["translated"]]
+    # If a translated output already exists, load entries from it so previous
+    # translations are preserved and shown to the user
+    out_name = safe_name.replace(".po", "-translated.po")
+    out_path = _uploads_dir() / out_name
+    load_path = out_path if out_path.exists() else source_path
+    return parse_po_file(load_path)
+
+
+@router.patch("/live/approve")
+def approve_entry(req: ApproveRequest):
+    """Write a single approved translation directly to the output file."""
+    safe_name = Path(req.filename).name
+    source_path = (_uploads_dir() / safe_name).resolve()
+    if not source_path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
+    if not source_path.exists():
+        raise HTTPException(404, "File not found")
+    out_name = safe_name.replace(".po", "-translated.po")
+    out_path = _uploads_dir() / out_name
+    # Read from output if it exists (incremental), otherwise from source
+    base_path = out_path if out_path.exists() else source_path
+    save_po_file(base_path, [{"msgid": req.msgid, "msgstr": req.msgstr}], out_path)
+    return {"saved": out_name}
 
 
 @router.post("/live/stream")
@@ -86,7 +113,7 @@ async def live_stream(req: LiveRequest):
 
     async def event_stream():
         try:
-            async for token in provider.stream_translate(system_prompt, req.msgid, model):
+            async for token in provider.stream_translate(system_prompt, build_user_message(req.msgid), model):
                 data = json.dumps({"token": token})
                 yield f"data: {data}\n\n"
             yield 'data: {"done": true}\n\n'
@@ -118,7 +145,7 @@ async def mass_translate(req: MassRequest):
             results.append(entry)
             continue
         try:
-            translated = await provider.translate(system_prompt, entry["msgid"], model)
+            translated = await provider.translate(system_prompt, build_user_message(entry["msgid"]), model)
             entry["msgstr"] = translated
             entry["status"] = "translated"
         except Exception as e:

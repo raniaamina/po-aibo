@@ -113,6 +113,15 @@ export async function getMassSession(project) {
   return r.json()
 }
 
+export async function approveEntry(filename, msgid, msgstr) {
+  const r = await fetch(`${BASE}/translate/live/approve`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename, msgid, msgstr }),
+  })
+  return r.json()
+}
+
 export async function exportTranslated(filename, entries) {
   const r = await fetch(`${BASE}/translate/export`, {
     method: 'POST',
