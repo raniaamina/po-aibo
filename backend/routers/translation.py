@@ -67,7 +67,10 @@ class SaveRequest(BaseModel):
 
 @router.get("/live/entries")
 def get_entries(filename: str):
-    path = _uploads_dir() / filename
+    safe_name = Path(filename).name
+    path = (_uploads_dir() / safe_name).resolve()
+    if not path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
     if not path.exists():
         raise HTTPException(404, "File not found")
     entries = parse_po_file(path)
@@ -100,7 +103,10 @@ async def mass_translate(req: MassRequest):
     system_prompt = _build_prompt(settings, req.project)
     model = req.model or provider_cfg.get("model", "")
 
-    path = _uploads_dir() / req.filename
+    safe_name = Path(req.filename).name
+    path = (_uploads_dir() / safe_name).resolve()
+    if not path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
     if not path.exists():
         raise HTTPException(404, "PO file not found")
 
@@ -137,8 +143,11 @@ def get_session(project: str):
 
 @router.post("/export")
 def export_translated(req: SaveRequest):
-    source_path = _uploads_dir() / req.filename
-    out_name = req.filename.replace(".po", "-translated.po")
+    safe_name = Path(req.filename).name
+    source_path = (_uploads_dir() / safe_name).resolve()
+    if not source_path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
+    out_name = safe_name.replace(".po", "-translated.po")
     out_path = _uploads_dir() / out_name
     save_po_file(source_path, req.entries, out_path)
     return {"filename": out_name}

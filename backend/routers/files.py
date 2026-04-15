@@ -17,10 +17,14 @@ def _uploads_dir() -> Path:
 async def upload_po(file: UploadFile = File(...)):
     if not file.filename.endswith(".po"):
         raise HTTPException(400, "Only .po files are accepted")
-    dest = _uploads_dir() / file.filename
+    # Strip any path components from the filename
+    safe_name = Path(file.filename).name
+    dest = (_uploads_dir() / safe_name).resolve()
+    if not dest.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
     with dest.open("wb") as f:
         shutil.copyfileobj(file.file, f)
-    return {"filename": file.filename}
+    return {"filename": safe_name}
 
 
 @router.get("/")
@@ -30,7 +34,9 @@ def list_files():
 
 @router.delete("/{filename}")
 def delete_file(filename: str):
-    path = _uploads_dir() / filename
+    path = (_uploads_dir() / filename).resolve()
+    if not path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
     if not path.exists():
         raise HTTPException(404, "File not found")
     path.unlink()
@@ -39,7 +45,9 @@ def delete_file(filename: str):
 
 @router.get("/{filename}/download")
 def download_file(filename: str):
-    path = _uploads_dir() / filename
+    path = (_uploads_dir() / filename).resolve()
+    if not path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
     if not path.exists():
         raise HTTPException(404, "File not found")
     return FileResponse(path, filename=filename)

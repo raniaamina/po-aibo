@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
@@ -37,7 +38,6 @@ def export_csv(scope: str):
 
 @router.post("/{scope}/import/json")
 async def import_json(scope: str, file: UploadFile = File(...)):
-    import json
     content = await file.read()
     entries = json.loads(content)
     save_glossary(scope, entries)
