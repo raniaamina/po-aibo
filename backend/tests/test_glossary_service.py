@@ -1,6 +1,4 @@
-import json, csv, io
 import pytest
-from pathlib import Path
 
 def test_load_glossary_empty_when_missing(isolated_data_dir):
     from backend.services.glossary_service import load_glossary
