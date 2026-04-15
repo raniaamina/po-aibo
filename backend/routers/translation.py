@@ -1,0 +1,144 @@
+import json
+from pathlib import Path
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+import backend.config as config
+from backend.services.po_parser import parse_po_file, save_po_file
+from backend.services.prompt_builder import build_system_prompt
+from backend.services.glossary_service import load_glossary, merge_glossaries
+from backend.services.rules_service import load_rules
+from backend.services.session_service import load_session, save_session
+from backend.services.providers import build_provider
+
+router = APIRouter(prefix="/translate", tags=["translation"])
+
+
+def _uploads_dir() -> Path:
+    return config.DATA_DIR / "uploads"
+
+
+def _get_active_provider():
+    settings = config.load_settings()
+    active_id = settings.get("active_provider")
+    if not active_id:
+        raise HTTPException(400, "No active provider configured")
+    provider_cfg = next(
+        (p for p in settings.get("providers", []) if p["id"] == active_id), None
+    )
+    if not provider_cfg:
+        raise HTTPException(400, f"Active provider '{active_id}' not found in settings")
+    return build_provider(provider_cfg), settings, provider_cfg
+
+
+def _build_prompt(settings: dict, project: str) -> str:
+    global_glossary = load_glossary("global")
+    project_glossary = load_glossary(project)
+    glossary = merge_glossaries(global_glossary, project_glossary)
+    global_rules = load_rules("global")
+    project_rules = load_rules(project)
+    return build_system_prompt(
+        source_lang=settings.get("source_lang", "en"),
+        target_lang=settings.get("target_lang", "id"),
+        tone=settings.get("tone", "formal"),
+        global_rules=global_rules,
+        project_rules=project_rules,
+        glossary=glossary,
+    )
+
+
+class LiveRequest(BaseModel):
+    filename: str
+    project: str
+    msgid: str
+    model: str = ""
+
+
+class MassRequest(BaseModel):
+    filename: str
+    project: str
+    model: str = ""
+
+
+class SaveRequest(BaseModel):
+    filename: str
+    entries: list[dict]
+
+
+@router.get("/live/entries")
+def get_entries(filename: str):
+    path = _uploads_dir() / filename
+    if not path.exists():
+        raise HTTPException(404, "File not found")
+    entries = parse_po_file(path)
+    return [e for e in entries if not e["translated"]]
+
+
+@router.post("/live/stream")
+async def live_stream(req: LiveRequest):
+    """Stream translation for a single entry via SSE."""
+    provider, settings, provider_cfg = _get_active_provider()
+    system_prompt = _build_prompt(settings, req.project)
+    model = req.model or provider_cfg.get("model", "")
+
+    async def event_stream():
+        try:
+            async for token in provider.stream_translate(system_prompt, req.msgid, model):
+                data = json.dumps({"token": token})
+                yield f"data: {data}\n\n"
+            yield 'data: {"done": true}\n\n'
+        except Exception as e:
+            yield f'data: {{"error": "{str(e)}"}}\n\n'
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@router.post("/mass/start")
+async def mass_translate(req: MassRequest):
+    """Translate all entries in a PO file, save session progress."""
+    provider, settings, provider_cfg = _get_active_provider()
+    system_prompt = _build_prompt(settings, req.project)
+    model = req.model or provider_cfg.get("model", "")
+
+    path = _uploads_dir() / req.filename
+    if not path.exists():
+        raise HTTPException(404, "PO file not found")
+
+    entries = parse_po_file(path)
+    results = []
+    for entry in entries:
+        if entry["translated"]:
+            entry["status"] = "skipped_already_translated"
+            results.append(entry)
+            continue
+        try:
+            translated = await provider.translate(system_prompt, entry["msgid"], model)
+            entry["msgstr"] = translated
+            entry["status"] = "translated"
+        except Exception as e:
+            entry["status"] = "failed"
+            entry["error"] = str(e)
+        results.append(entry)
+
+    save_session(req.project, {"filename": req.filename, "entries": results})
+    return {
+        "total": len(results),
+        "translated": sum(1 for e in results if e["status"] == "translated"),
+    }
+
+
+@router.get("/mass/session/{project}")
+def get_session(project: str):
+    session = load_session(project)
+    if not session:
+        raise HTTPException(404, "No session found for this project")
+    return session
+
+
+@router.post("/export")
+def export_translated(req: SaveRequest):
+    source_path = _uploads_dir() / req.filename
+    out_name = req.filename.replace(".po", "-translated.po")
+    out_path = _uploads_dir() / out_name
+    save_po_file(source_path, req.entries, out_path)
+    return {"filename": out_name}
