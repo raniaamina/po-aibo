@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchProviders, saveProvider, deleteProvider, setActiveProvider, fetchModels, fetchSettings, saveSettings, fetchRules, saveRules } from '../api'
+import { fetchProviders, saveProvider, deleteProvider, setActiveProvider, setProviderModel, fetchModels, fetchSettings, saveSettings, fetchRules, saveRules } from '../api'
 import ProviderForm from '../components/ProviderForm'
 import GlossaryManager from '../components/GlossaryManager'
 import RulesEditor from '../components/RulesEditor'
@@ -44,9 +44,17 @@ export default function Settings() {
 
   async function handleLoadModels(provider) {
     setLoadingModels(prev => ({ ...prev, [provider.id]: true }))
-    const { models } = await fetchModels(provider.id)
-    setModelMap(prev => ({ ...prev, [provider.id]: models }))
-    setLoadingModels(prev => ({ ...prev, [provider.id]: false }))
+    try {
+      const { models } = await fetchModels(provider.id)
+      setModelMap(prev => ({ ...prev, [provider.id]: models }))
+    } finally {
+      setLoadingModels(prev => ({ ...prev, [provider.id]: false }))
+    }
+  }
+
+  async function handleSelectModel(providerId, model) {
+    await setProviderModel(providerId, model)
+    qc.invalidateQueries({ queryKey: ['providers'] })
   }
 
   async function handleSaveRules() {
@@ -105,8 +113,15 @@ export default function Settings() {
                   {p.id === activeProviderData && <span style={{ color: '#2196f3', fontSize: 12, marginLeft: '0.5rem', fontWeight: 600 }}>● Active</span>}
                   {p.base_url && <div style={{ fontSize: 12, color: '#666', marginTop: '0.2rem' }}>{p.base_url}</div>}
                   {modelMap[p.id] && (
-                    <div style={{ fontSize: 12, color: '#555', marginTop: '0.4rem' }}>
-                      Models: {modelMap[p.id].join(', ')}
+                    <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <select
+                        value={p.model || ''}
+                        onChange={e => handleSelectModel(p.id, e.target.value)}
+                        style={{ fontSize: 12, padding: '0.3rem 0.5rem', border: '1px solid #ddd', borderRadius: 4, maxWidth: 280 }}
+                      >
+                        <option value="">— select model —</option>
+                        {modelMap[p.id].map(m => <option key={m} value={m}>{m}</option>)}
+                      </select>
                     </div>
                   )}
                 </div>

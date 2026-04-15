@@ -143,6 +143,28 @@ export default function LiveTranslation() {
     streamEntry(entries, currentIdx)
   }
 
+  async function handleClearTranslations() {
+    if (!window.confirm('Kosongkan semua terjemahan? Struktur file tetap ada tapi semua msgstr akan dihapus. Tindakan ini tidak bisa dibatalkan.')) return
+    const outName = decodedFilename.replace('.po', '-translated.po')
+    // Clear the output file if it exists, otherwise clear the source
+    const targetName = await fetch(`/api/files/${encodeURIComponent(outName)}/raw`)
+      .then(r => r.ok ? outName : decodedFilename)
+    await fetch(`/api/files/${encodeURIComponent(targetName)}/clear-translations`, { method: 'POST' })
+    // Reset state and reload
+    setResults([])
+    setDone(false)
+    setCurrentIdx(0)
+    setMode('idle')
+    setCurrentTranslation('')
+    const [data, raw] = await Promise.all([
+      fetch(`/api/translate/live/entries?filename=${encodeURIComponent(decodedFilename)}`).then(r => r.json()),
+      fetch(`/api/files/${encodeURIComponent(targetName)}/raw`).then(r => r.json()),
+    ])
+    setEntries(data)
+    setRawContent(raw.content || '')
+    if (data.length > 0) startEntry(data, 0)
+  }
+
   function handleExport() {
     const outName = decodedFilename.replace('.po', '-translated.po')
     window.location.href = `/api/files/${encodeURIComponent(outName)}/download`
@@ -160,8 +182,15 @@ export default function LiveTranslation() {
     <div style={{ display: 'flex', height: 'calc(100vh - 0px)', overflow: 'hidden' }}>
       {/* Left: PO raw viewer */}
       <div style={{ width: '45%', borderRight: '1px solid #e0e0e0', display: 'flex', flexDirection: 'column', background: '#fafafa', fontFamily: 'monospace', fontSize: 12 }}>
-        <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #e0e0e0', fontSize: 11, color: '#888', fontFamily: 'sans-serif', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, flexShrink: 0 }}>
-          {decodedFilename} — raw
+        <div style={{ padding: '0.5rem 1rem', borderBottom: '1px solid #e0e0e0', fontSize: 11, color: '#888', fontFamily: 'sans-serif', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>{decodedFilename} — raw</span>
+          <button
+            onClick={handleClearTranslations}
+            title="Delete all saved translations and start fresh"
+            style={{ fontSize: 11, padding: '0.2rem 0.6rem', border: '1px solid #f44336', borderRadius: 4, background: 'none', color: '#f44336', cursor: 'pointer', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}
+          >
+            Clear all
+          </button>
         </div>
         <div style={{ flex: 1, overflow: 'auto' }}>
           <PoViewer

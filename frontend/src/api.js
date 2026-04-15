@@ -39,6 +39,15 @@ export async function fetchModels(providerId) {
   return r.json()
 }
 
+export async function setProviderModel(id, model) {
+  const r = await fetch(`${BASE}/providers/${id}/model`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  })
+  return r.json()
+}
+
 export async function setActiveProvider(id) {
   const r = await fetch(`${BASE}/providers/active/${id}`, { method: 'POST' })
   return r.json()

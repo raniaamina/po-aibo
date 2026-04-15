@@ -2,6 +2,7 @@ import shutil
 from pathlib import Path
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
+import polib
 import backend.config as config
 
 router = APIRouter(prefix="/files", tags=["files"])
@@ -51,6 +52,27 @@ def raw_file(filename: str):
     if not path.exists():
         raise HTTPException(404, "File not found")
     return {"content": path.read_text(encoding="utf-8")}
+
+
+@router.post("/{filename}/clear-translations")
+def clear_translations(filename: str):
+    """Wipe all msgstr values from the file, keeping structure intact."""
+    safe_name = Path(filename).name
+    path = (_uploads_dir() / safe_name).resolve()
+    if not path.is_relative_to(_uploads_dir().resolve()):
+        raise HTTPException(400, "Invalid filename")
+    if not path.exists():
+        raise HTTPException(404, "File not found")
+    po = polib.pofile(str(path))
+    for entry in po:
+        if not entry.msgid:
+            continue
+        if entry.msgid_plural:
+            entry.msgstr_plural = {k: "" for k in entry.msgstr_plural}
+        else:
+            entry.msgstr = ""
+    po.save(str(path))
+    return {"cleared": safe_name}
 
 
 @router.get("/{filename}/download")

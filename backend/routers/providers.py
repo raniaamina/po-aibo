@@ -57,6 +57,20 @@ async def get_models(provider_id: str):
         raise HTTPException(503, f"Could not reach provider: {e}")
 
 
+@router.patch("/{provider_id}/model")
+def set_provider_model(provider_id: str, body: dict):
+    model = body.get("model", "")
+    settings = config.load_settings()
+    for p in settings.get("providers", []):
+        if p["id"] == provider_id:
+            p["model"] = model
+            break
+    else:
+        raise HTTPException(404, "Provider not found")
+    config.save_settings(settings)
+    return {"model": model}
+
+
 @router.post("/active/{provider_id}")
 def set_active_provider(provider_id: str):
     settings = config.load_settings()
