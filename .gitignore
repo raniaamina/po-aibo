@@ -1,1 +1,10 @@
 .worktrees/
+__pycache__/
+*.pyc
+.env
+.po-aibo/
+.superpowers/
+node_modules/
+dist/
+*.egg-info/
+.venv/
