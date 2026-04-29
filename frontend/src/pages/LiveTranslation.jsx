@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import EntryCard from '../components/EntryCard'
-import { approveEntry } from '../api'
+import { approveEntry, fetchSettings, fetchProviders } from '../api'
 
 export default function LiveTranslation() {
   const { filename } = useParams()
@@ -19,6 +20,11 @@ export default function LiveTranslation() {
   const [loading, setLoading] = useState(true)
   const [rawContent, setRawContent] = useState('')
   const highlightRef = useRef(null)
+
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
+  const { data: providers = [] } = useQuery({ queryKey: ['providers'], queryFn: fetchProviders })
+  const activeProvider = providers.find(p => p.id === settings?.active_provider)
+  const ready = !!activeProvider && !!activeProvider.model
 
   const decodedFilename = decodeURIComponent(filename)
 
@@ -175,6 +181,20 @@ export default function LiveTranslation() {
   const currentEntry = entries[currentIdx]
 
   if (loading) return <div style={{ padding: '2rem' }}>Loading entries...</div>
+  if (!ready) return (
+    <div style={{ padding: '2rem', maxWidth: 560, margin: '0 auto' }}>
+      <div style={{ padding: '1.5rem', background: '#fff8e1', border: '1px solid #ffe082', borderRadius: 8 }}>
+        <strong>⚠ No active provider</strong>
+        <p style={{ margin: '0.5rem 0 1rem', color: '#555', fontSize: 14 }}>
+          Live translation needs an LLM provider to be configured and selected as default.
+        </p>
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <Link to="/settings" style={{ background: '#2196f3', color: 'white', padding: '0.5rem 1rem', borderRadius: 4, textDecoration: 'none', fontSize: 13 }}>Open Settings</Link>
+          <button onClick={() => navigate('/')} style={{ border: '1px solid #ddd', background: 'none', padding: '0.5rem 1rem', borderRadius: 4, cursor: 'pointer', fontSize: 13 }}>Back</button>
+        </div>
+      </div>
+    </div>
+  )
   if (error) return <div style={{ padding: '2rem', color: '#f44336' }}>Error: {error} <button onClick={() => navigate('/')}>Back</button></div>
   if (entries.length === 0) return <div style={{ padding: '2rem' }}>No entries found. <button onClick={() => navigate('/')}>Back</button></div>
 

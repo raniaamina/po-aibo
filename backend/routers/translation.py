@@ -8,7 +8,7 @@ from backend.services.po_parser import parse_po_file, save_po_file
 from backend.services.prompt_builder import build_system_prompt, build_user_message
 from backend.services.glossary_service import load_glossary, merge_glossaries
 from backend.services.rules_service import load_rules
-from backend.services.session_service import load_session, save_session
+from backend.services.session_service import load_session, save_session, clear_session
 from backend.services.providers import build_provider
 
 router = APIRouter(prefix="/translate", tags=["translation"])
@@ -59,6 +59,7 @@ class MassRequest(BaseModel):
     filename: str
     project: str
     model: str = ""
+    fresh: bool = False
 
 
 class SaveRequest(BaseModel):
@@ -149,9 +150,19 @@ async def mass_translate(req: MassRequest):
         raise HTTPException(404, "PO file not found")
     out_name = safe_name.replace(".po", "-translated.po")
     out_path = _uploads_dir() / out_name
-    load_path = out_path if out_path.exists() else source_path
+    if req.fresh:
+        if out_path.exists():
+            out_path.unlink()
+        clear_session(req.project)
+        load_path = source_path
+    else:
+        load_path = out_path if out_path.exists() else source_path
 
     entries = parse_po_file(load_path)
+    if req.fresh:
+        for e in entries:
+            e["msgstr"] = ""
+            e["translated"] = False
     _stop_flags[req.project] = False
 
     async def event_stream():

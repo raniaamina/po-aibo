@@ -116,12 +116,17 @@ export async function saveRules(scope, content) {
   return r.json()
 }
 
-export function massTranslateStream(filename, project, model = '') {
+export function massTranslateStream(filename, project, { model = '', fresh = false } = {}) {
   return fetch(`${BASE}/translate/mass/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename, project, model }),
+    body: JSON.stringify({ filename, project, model, fresh }),
   })
+}
+
+export async function clearTranslations(filename) {
+  const r = await fetch(`${BASE}/files/${encodeURIComponent(filename)}/clear-translations`, { method: 'POST' })
+  return r.json()
 }
 
 export async function stopMassTranslate(project) {

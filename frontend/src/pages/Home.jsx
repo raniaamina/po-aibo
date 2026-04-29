@@ -1,12 +1,16 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchFiles, deleteFile } from '../api'
+import { fetchFiles, deleteFile, fetchSettings, fetchProviders } from '../api'
 
 export default function Home() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: files = [], isLoading } = useQuery({ queryKey: ['files'], queryFn: fetchFiles })
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
+  const { data: providers = [] } = useQuery({ queryKey: ['providers'], queryFn: fetchProviders })
+  const activeProvider = providers.find(p => p.id === settings?.active_provider)
+  const ready = !!activeProvider && !!activeProvider.model
   const [uploading, setUploading] = useState(false)
 
   const deleteMutation = useMutation({
@@ -31,6 +35,17 @@ export default function Home() {
       <h1 style={{ marginBottom: '0.25rem' }}>PO File Translator</h1>
       <p style={{ color: '#666', marginTop: 0 }}>Upload a PO file and choose a translation mode.</p>
 
+      {!ready && (
+        <div style={{ padding: '0.75rem 1rem', background: '#fff8e1', border: '1px solid #ffe082', borderRadius: 8, margin: '1rem 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 14 }}>
+            <strong>⚠ No active provider.</strong> Set up a provider with a model to enable AI translation.
+          </span>
+          <Link to="/settings" style={{ background: '#2196f3', color: 'white', padding: '0.4rem 0.9rem', borderRadius: 4, textDecoration: 'none', fontSize: 13 }}>
+            Open Settings
+          </Link>
+        </div>
+      )}
+
       <div style={{ margin: '1.5rem 0', padding: '1.5rem', border: '2px dashed #ddd', borderRadius: 8, textAlign: 'center' }}>
         <label style={{ cursor: 'pointer' }}>
           <span style={{ display: 'block', fontSize: 32, marginBottom: '0.5rem' }}>📄</span>
@@ -50,13 +65,17 @@ export default function Home() {
               <span style={{ flex: 1, fontFamily: 'monospace', fontSize: 14 }}>{filename}</span>
               <button
                 onClick={() => navigate(`/live/${encodeURIComponent(filename)}`)}
-                style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.4rem 1rem', borderRadius: 4, cursor: 'pointer', fontSize: 13 }}
+                disabled={!ready}
+                title={!ready ? 'Configure a provider first' : ''}
+                style={{ background: ready ? '#4caf50' : '#bdbdbd', color: 'white', border: 'none', padding: '0.4rem 1rem', borderRadius: 4, cursor: ready ? 'pointer' : 'not-allowed', fontSize: 13 }}
               >
                 Live
               </button>
               <button
                 onClick={() => navigate(`/mass/${encodeURIComponent(filename)}`)}
-                style={{ background: '#2196f3', color: 'white', border: 'none', padding: '0.4rem 1rem', borderRadius: 4, cursor: 'pointer', fontSize: 13 }}
+                disabled={!ready}
+                title={!ready ? 'Configure a provider first' : ''}
+                style={{ background: ready ? '#2196f3' : '#bdbdbd', color: 'white', border: 'none', padding: '0.4rem 1rem', borderRadius: 4, cursor: ready ? 'pointer' : 'not-allowed', fontSize: 13 }}
               >
                 Mass
               </button>

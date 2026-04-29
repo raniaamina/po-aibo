@@ -81,6 +81,22 @@ def test_delete_active_provider_falls_back(tmp_path, monkeypatch):
     assert config.load_settings()["active_provider"] == "p2"
 
 
+def test_list_providers_promotes_lone_provider_with_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [{"id": "p1", "type": "lmstudio", "label": "x", "base_url": "", "api_key": "", "model": "m1"}],
+        "active_provider": None,
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    r = client.get("/api/providers/")
+    assert r.status_code == 200
+    assert config.load_settings()["active_provider"] == "p1"
+
+
 def test_save_provider_auto_promotes_first_with_model(tmp_path, monkeypatch):
     monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
     import importlib, backend.config as config

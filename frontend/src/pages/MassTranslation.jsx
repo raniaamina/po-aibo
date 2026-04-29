@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { massTranslateStream, stopMassTranslate, getMassSession, exportTranslated } from '../api'
+import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { massTranslateStream, stopMassTranslate, getMassSession, exportTranslated, clearTranslations, fetchSettings, fetchProviders } from '../api'
 
 const STATUS_STYLE = {
   translated: { background: '#e8f5e9' },
@@ -20,6 +21,12 @@ export default function MassTranslation() {
   const [cachedSession, setCachedSession] = useState(null)
   const [progress, setProgress] = useState({ done: 0, total: 0, current: '' })
   const [error, setError] = useState('')
+  const [clearing, setClearing] = useState(false)
+
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
+  const { data: providers = [] } = useQuery({ queryKey: ['providers'], queryFn: fetchProviders })
+  const activeProvider = providers.find(p => p.id === settings?.active_provider)
+  const ready = !!activeProvider && !!activeProvider.model
 
   useEffect(() => {
     getMassSession(project).then(session => {
@@ -35,14 +42,18 @@ export default function MassTranslation() {
     setPhase('review')
   }
 
-  async function startTranslation() {
+  async function startTranslation({ fresh = false } = {}) {
+    if (!ready) {
+      setError('No provider configured. Open Settings and set up a provider before translating.')
+      return
+    }
     setPhase('translating')
     setError('')
     setProgress({ done: 0, total: 0, current: '' })
     setEntries([])
 
     try {
-      const response = await massTranslateStream(decodedFilename, project)
+      const response = await massTranslateStream(decodedFilename, project, { fresh })
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       const accumulated = []
@@ -90,6 +101,32 @@ export default function MassTranslation() {
     window.location.href = `/api/files/${encodeURIComponent(data.filename)}/download`
   }
 
+  async function handleClearTranslations() {
+    if (!confirm('Clear all translations for this file? This cannot be undone.')) return
+    setClearing(true)
+    try {
+      const outName = decodedFilename.replace('.po', '-translated.po')
+      await clearTranslations(outName).catch(() => clearTranslations(decodedFilename))
+      setEntries([])
+      setCachedSession(null)
+      setPhase('idle')
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  const ProviderWarning = () => (
+    <div style={{ padding: '1rem 1.25rem', background: '#fff8e1', border: '1px solid #ffe082', borderRadius: 8, marginBottom: '1rem' }}>
+      <strong>⚠ No active provider</strong>
+      <p style={{ margin: '0.4rem 0 0.75rem', color: '#555', fontSize: 14 }}>
+        AI translation is disabled until you configure a provider with a model selected.
+      </p>
+      <Link to="/settings" style={{ display: 'inline-block', background: '#2196f3', color: 'white', padding: '0.45rem 1rem', borderRadius: 4, textDecoration: 'none', fontSize: 13 }}>
+        Open Settings
+      </Link>
+    </div>
+  )
+
   const translated = entries.filter(e => e.status === 'translated').length
   const skipped = entries.filter(e => e.status === 'skipped_already_translated').length
   const failed = entries.filter(e => e.status === 'failed').length
@@ -102,17 +139,23 @@ export default function MassTranslation() {
         <button onClick={() => navigate('/')} style={{ color: '#666', background: 'none', border: '1px solid #ddd', padding: '0.4rem 1rem', borderRadius: 4, cursor: 'pointer' }}>← Back</button>
       </div>
 
+      {phase === 'idle' && !ready && <ProviderWarning />}
+
       {phase === 'idle' && (
         <div style={{ textAlign: 'center', padding: '3rem', background: '#f5f5f5', borderRadius: 8 }}>
           <p style={{ color: '#555', marginBottom: '1.5rem' }}>Translate all untranslated entries at once, then review and edit before exporting.</p>
           <button
-            onClick={startTranslation}
-            style={{ background: '#2196f3', color: 'white', border: 'none', padding: '0.75rem 2.5rem', borderRadius: 4, cursor: 'pointer', fontSize: 16, fontWeight: 600 }}
+            onClick={() => startTranslation()}
+            disabled={!ready}
+            title={!ready ? 'Configure a provider first' : ''}
+            style={{ background: ready ? '#2196f3' : '#bdbdbd', color: 'white', border: 'none', padding: '0.75rem 2.5rem', borderRadius: 4, cursor: ready ? 'pointer' : 'not-allowed', fontSize: 16, fontWeight: 600 }}
           >
             Translate All
           </button>
         </div>
       )}
+
+      {phase === 'resume-prompt' && !ready && <ProviderWarning />}
 
       {phase === 'resume-prompt' && (
         <div style={{ padding: '2rem', background: '#fff8e1', border: '1px solid #ffe082', borderRadius: 8 }}>
@@ -121,7 +164,7 @@ export default function MassTranslation() {
             {cachedSession.entries.filter(e => e.status === 'translated').length} of {cachedSession.entries.length} entries translated.
             Resume to review, or start fresh to retranslate.
           </p>
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
             <button
               onClick={resumeSession}
               style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.6rem 1.5rem', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
@@ -129,10 +172,19 @@ export default function MassTranslation() {
               Resume
             </button>
             <button
-              onClick={startTranslation}
-              style={{ background: 'none', border: '1px solid #999', color: '#555', padding: '0.6rem 1.5rem', borderRadius: 4, cursor: 'pointer' }}
+              onClick={() => startTranslation({ fresh: true })}
+              disabled={!ready}
+              title={!ready ? 'Configure a provider first' : ''}
+              style={{ background: 'none', border: '1px solid #999', color: ready ? '#555' : '#bbb', padding: '0.6rem 1.5rem', borderRadius: 4, cursor: ready ? 'pointer' : 'not-allowed' }}
             >
               Start fresh
+            </button>
+            <button
+              onClick={handleClearTranslations}
+              disabled={clearing}
+              style={{ background: 'none', border: '1px solid #f44336', color: '#f44336', padding: '0.6rem 1.5rem', borderRadius: 4, cursor: clearing ? 'wait' : 'pointer', marginLeft: 'auto' }}
+            >
+              {clearing ? 'Clearing…' : 'Clear translations'}
             </button>
           </div>
         </div>
@@ -172,12 +224,21 @@ export default function MassTranslation() {
               {translated} translated · {skipped} skipped · {failed} failed · {entries.length} total
             </span>
             {phase === 'review' && (
-              <button
-                onClick={handleExport}
-                style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.5rem 1.5rem', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
-              >
-                Export PO File
-              </button>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  onClick={handleClearTranslations}
+                  disabled={clearing}
+                  style={{ background: 'none', border: '1px solid #f44336', color: '#f44336', padding: '0.5rem 1rem', borderRadius: 4, cursor: clearing ? 'wait' : 'pointer' }}
+                >
+                  {clearing ? 'Clearing…' : 'Clear all'}
+                </button>
+                <button
+                  onClick={handleExport}
+                  style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.5rem 1.5rem', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
+                >
+                  Export PO File
+                </button>
+              </div>
             )}
           </div>
 

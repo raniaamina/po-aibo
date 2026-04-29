@@ -16,9 +16,28 @@ class ProviderConfig(BaseModel):
     model: str = ""
 
 
+def _normalize_active(settings: dict) -> bool:
+    """If active_provider is null/invalid and there's exactly one provider with a model, promote it. Returns True if changed."""
+    providers = settings.get("providers", [])
+    active = settings.get("active_provider")
+    valid = active and any(p["id"] == active for p in providers)
+    if valid:
+        return False
+    with_model = [p for p in providers if p.get("model")]
+    if len(with_model) == 1:
+        settings["active_provider"] = with_model[0]["id"]
+        return True
+    if not providers and active:
+        settings["active_provider"] = None
+        return True
+    return False
+
+
 @router.get("/")
 def list_providers():
     settings = config.load_settings()
+    if _normalize_active(settings):
+        config.save_settings(settings)
     return settings.get("providers", [])
 
 
