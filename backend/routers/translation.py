@@ -165,38 +165,55 @@ async def mass_translate(req: MassRequest):
             e["translated"] = False
     _stop_flags[req.project] = False
 
+    SAVE_EVERY = 5  # persist progress every N entries so a disconnect/stop loses ≤ N entries
+
+    def _persist(results: list[dict]) -> None:
+        save_session(req.project, {"filename": req.filename, "entries": results})
+        translated_only = [e for e in results if e.get("msgstr")]
+        if translated_only:
+            save_po_file(source_path, translated_only, out_path)
+
     async def event_stream():
-        results = []
+        results: list[dict] = []
         total = len(entries)
         yield f"data: {json.dumps({'total': total})}\n\n"
 
-        for i, entry in enumerate(entries):
-            if _stop_flags.get(req.project):
-                save_session(req.project, {"filename": req.filename, "entries": results})
-                yield f"data: {json.dumps({'stopped': True, 'done': True})}\n\n"
-                return
+        try:
+            for i, entry in enumerate(entries):
+                if _stop_flags.get(req.project):
+                    _persist(results)
+                    yield f"data: {json.dumps({'stopped': True, 'done': True})}\n\n"
+                    return
 
-            if entry["translated"]:
-                entry["status"] = "skipped_already_translated"
-                results.append(entry)
-            else:
-                try:
-                    translated = await provider.translate(
-                        system_prompt,
-                        build_user_message(entry["msgid"], entry.get("msgid_plural", "")),
-                        model,
-                    )
-                    entry["msgstr"] = translated
-                    entry["status"] = "translated"
-                except Exception as e:
-                    entry["status"] = "failed"
-                    entry["error"] = str(e)
-                results.append(entry)
+                if entry["translated"]:
+                    entry["status"] = "skipped_already_translated"
+                    results.append(entry)
+                else:
+                    try:
+                        translated = await provider.translate(
+                            system_prompt,
+                            build_user_message(entry["msgid"], entry.get("msgid_plural", "")),
+                            model,
+                        )
+                        entry["msgstr"] = translated
+                        entry["status"] = "translated"
+                    except Exception as e:
+                        entry["status"] = "failed"
+                        entry["error"] = str(e)
+                    results.append(entry)
 
-            yield f"data: {json.dumps({'index': i, 'total': total, 'entry': entry})}\n\n"
+                if (i + 1) % SAVE_EVERY == 0:
+                    _persist(results)
 
-        save_session(req.project, {"filename": req.filename, "entries": results})
-        yield f"data: {json.dumps({'done': True, 'total': total})}\n\n"
+                yield f"data: {json.dumps({'index': i, 'total': total, 'entry': entry})}\n\n"
+
+            _persist(results)
+            yield f"data: {json.dumps({'done': True, 'total': total})}\n\n"
+        finally:
+            # Client may have disconnected mid-stream (Back button, refresh).
+            # Make sure whatever we got is on disk before the generator dies.
+            if results:
+                _persist(results)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
