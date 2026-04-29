@@ -58,7 +58,7 @@ def test_set_active_rejects_provider_without_model(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.main import app
     client = TestClient(app)
-    r = client.post("/providers/active/p1")
+    r = client.post("/api/providers/active/p1")
     assert r.status_code == 400
 
 
@@ -76,9 +76,51 @@ def test_delete_active_provider_falls_back(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.main import app
     client = TestClient(app)
-    r = client.delete("/providers/p1")
+    r = client.delete("/api/providers/p1")
     assert r.status_code == 200
     assert config.load_settings()["active_provider"] == "p2"
+
+
+def test_save_provider_auto_promotes_first_with_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    body = {"id": "p1", "type": "lmstudio", "label": "x", "base_url": "http://x", "api_key": "", "model": "m1"}
+    r = client.post("/api/providers/", json=body)
+    assert r.status_code == 200
+    assert config.load_settings()["active_provider"] == "p1"
+
+
+def test_save_provider_no_promote_without_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    body = {"id": "p1", "type": "lmstudio", "label": "x", "base_url": "http://x", "api_key": "", "model": ""}
+    r = client.post("/api/providers/", json=body)
+    assert r.status_code == 200
+    assert config.load_settings().get("active_provider") in (None, "")
+
+
+def test_set_model_auto_promotes_when_no_active(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [{"id": "p1", "type": "lmstudio", "label": "x", "base_url": "", "api_key": "", "model": ""}],
+        "active_provider": None,
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    r = client.patch("/api/providers/p1/model", json={"model": "qwen"})
+    assert r.status_code == 200
+    assert config.load_settings()["active_provider"] == "p1"
 
 
 def test_delete_last_provider_clears_active(tmp_path, monkeypatch):
@@ -92,6 +134,6 @@ def test_delete_last_provider_clears_active(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from backend.main import app
     client = TestClient(app)
-    r = client.delete("/providers/only")
+    r = client.delete("/api/providers/only")
     assert r.status_code == 200
     assert config.load_settings()["active_provider"] is None

@@ -30,11 +30,18 @@ export default function Settings() {
 
   const saveMutation = useMutation({
     mutationFn: saveProvider,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['providers'] }); setShowForm(false) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['providers'] })
+      qc.invalidateQueries({ queryKey: ['settings'] })
+      setShowForm(false)
+    },
   })
   const deleteMutation = useMutation({
     mutationFn: deleteProvider,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['providers'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['providers'] })
+      qc.invalidateQueries({ queryKey: ['settings'] })
+    },
   })
   async function handleSetDefault(providerId) {
     await setActiveProvider(providerId)
@@ -96,7 +103,10 @@ export default function Settings() {
               isDefault={p.id === activeProviderData}
               onSetDefault={() => handleSetDefault(p.id)}
               onDelete={() => deleteMutation.mutate(p.id)}
-              onModelChanged={() => qc.invalidateQueries({ queryKey: ['providers'] })}
+              onModelChanged={() => {
+                qc.invalidateQueries({ queryKey: ['providers'] })
+                qc.invalidateQueries({ queryKey: ['settings'] })
+              }}
             />
           ))}
         </div>

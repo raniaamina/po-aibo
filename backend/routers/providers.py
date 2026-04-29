@@ -32,6 +32,8 @@ def save_provider(provider: ProviderConfig):
     else:
         providers.append(provider.model_dump())
     settings["providers"] = providers
+    if not settings.get("active_provider") and provider.model:
+        settings["active_provider"] = provider.id
     config.save_settings(settings)
     return provider
 
@@ -87,8 +89,10 @@ def set_provider_model(provider_id: str, body: dict):
             break
     else:
         raise HTTPException(404, "Provider not found")
+    if model and not settings.get("active_provider"):
+        settings["active_provider"] = provider_id
     config.save_settings(settings)
-    return {"model": model}
+    return {"model": model, "active_provider": settings.get("active_provider")}
 
 
 @router.post("/active/{provider_id}")
