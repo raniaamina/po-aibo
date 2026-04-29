@@ -1,3 +1,4 @@
+import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import backend.config as config
@@ -38,9 +39,28 @@ def save_provider(provider: ProviderConfig):
 @router.delete("/{provider_id}")
 def delete_provider(provider_id: str):
     settings = config.load_settings()
-    settings["providers"] = [p for p in settings.get("providers", []) if p["id"] != provider_id]
+    remaining = [p for p in settings.get("providers", []) if p["id"] != provider_id]
+    settings["providers"] = remaining
+    if settings.get("active_provider") == provider_id:
+        settings["active_provider"] = remaining[0]["id"] if remaining else None
     config.save_settings(settings)
-    return {"deleted": provider_id}
+    return {"deleted": provider_id, "active_provider": settings.get("active_provider")}
+
+
+@router.get("/{provider_id}/health")
+async def get_health(provider_id: str):
+    settings = config.load_settings()
+    provider_cfg = next((p for p in settings.get("providers", []) if p["id"] == provider_id), None)
+    if not provider_cfg:
+        raise HTTPException(404, "Provider not found")
+    started = time.perf_counter()
+    try:
+        provider = build_provider(provider_cfg)
+        online = await provider.health_check()
+    except Exception:
+        online = False
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    return {"online": online, "latency_ms": latency_ms}
 
 
 @router.get("/{provider_id}/models")
@@ -74,6 +94,11 @@ def set_provider_model(provider_id: str, body: dict):
 @router.post("/active/{provider_id}")
 def set_active_provider(provider_id: str):
     settings = config.load_settings()
+    provider_cfg = next((p for p in settings.get("providers", []) if p["id"] == provider_id), None)
+    if not provider_cfg:
+        raise HTTPException(404, "Provider not found")
+    if not provider_cfg.get("model"):
+        raise HTTPException(400, "Provider has no model selected. Pick a model before setting as default.")
     settings["active_provider"] = provider_id
     config.save_settings(settings)
     return {"active_provider": provider_id}

@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchProviders, saveProvider, deleteProvider, setActiveProvider, setProviderModel, fetchModels, fetchSettings, saveSettings, fetchRules, saveRules } from '../api'
+import { fetchProviders, saveProvider, deleteProvider, setActiveProvider, fetchSettings, saveSettings, fetchRules, saveRules } from '../api'
 import ProviderForm from '../components/ProviderForm'
+import ProviderCard from '../components/ProviderCard'
 import GlossaryManager from '../components/GlossaryManager'
 import RulesEditor from '../components/RulesEditor'
 
@@ -11,8 +12,6 @@ export default function Settings() {
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
 
   const [showForm, setShowForm] = useState(false)
-  const [modelMap, setModelMap] = useState({})
-  const [loadingModels, setLoadingModels] = useState({})
   const [activeTab, setActiveTab] = useState('providers')
   const [globalRules, setGlobalRules] = useState('')
   const [rulesSaved, setRulesSaved] = useState(false)
@@ -37,24 +36,10 @@ export default function Settings() {
     mutationFn: deleteProvider,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['providers'] }),
   })
-  const activeMutation = useMutation({
-    mutationFn: setActiveProvider,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['providers'] }),
-  })
-
-  async function handleLoadModels(provider) {
-    setLoadingModels(prev => ({ ...prev, [provider.id]: true }))
-    try {
-      const { models } = await fetchModels(provider.id)
-      setModelMap(prev => ({ ...prev, [provider.id]: models }))
-    } finally {
-      setLoadingModels(prev => ({ ...prev, [provider.id]: false }))
-    }
-  }
-
-  async function handleSelectModel(providerId, model) {
-    await setProviderModel(providerId, model)
+  async function handleSetDefault(providerId) {
+    await setActiveProvider(providerId)
     qc.invalidateQueries({ queryKey: ['providers'] })
+    qc.invalidateQueries({ queryKey: ['settings'] })
   }
 
   async function handleSaveRules() {
@@ -105,43 +90,14 @@ export default function Settings() {
           )}
           {providers.length === 0 && <p style={{ color: '#999' }}>No providers configured. Add one to start translating.</p>}
           {providers.map(p => (
-            <div key={p.id} style={{ border: '1px solid #e0e0e0', padding: '1rem 1.25rem', borderRadius: 8, marginBottom: '0.75rem', background: p.id === activeProviderData ? '#e3f2fd' : '#fff' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <strong>{p.label || p.type}</strong>
-                  <span style={{ color: '#888', fontSize: 12, marginLeft: '0.5rem' }}>({p.type})</span>
-                  {p.id === activeProviderData && <span style={{ color: '#2196f3', fontSize: 12, marginLeft: '0.5rem', fontWeight: 600 }}>● Active</span>}
-                  {p.base_url && <div style={{ fontSize: 12, color: '#666', marginTop: '0.2rem' }}>{p.base_url}</div>}
-                  {modelMap[p.id] && (
-                    <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <select
-                        value={p.model || ''}
-                        onChange={e => handleSelectModel(p.id, e.target.value)}
-                        style={{ fontSize: 12, padding: '0.3rem 0.5rem', border: '1px solid #ddd', borderRadius: 4, maxWidth: 280 }}
-                      >
-                        <option value="">— select model —</option>
-                        {modelMap[p.id].map(m => <option key={m} value={m}>{m}</option>)}
-                      </select>
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <button onClick={() => activeMutation.mutate(p.id)}
-                    style={{ background: '#4caf50', color: 'white', border: 'none', padding: '0.35rem 0.9rem', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>
-                    Set Active
-                  </button>
-                  <button onClick={() => handleLoadModels(p)}
-                    disabled={loadingModels[p.id]}
-                    style={{ padding: '0.35rem 0.9rem', border: '1px solid #ddd', borderRadius: 4, background: 'none', cursor: 'pointer', fontSize: 12 }}>
-                    {loadingModels[p.id] ? 'Loading...' : 'Load Models'}
-                  </button>
-                  <button onClick={() => deleteMutation.mutate(p.id)}
-                    style={{ color: '#f44336', border: '1px solid #f44336', background: 'none', padding: '0.35rem 0.75rem', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
+            <ProviderCard
+              key={p.id}
+              provider={p}
+              isDefault={p.id === activeProviderData}
+              onSetDefault={() => handleSetDefault(p.id)}
+              onDelete={() => deleteMutation.mutate(p.id)}
+              onModelChanged={() => qc.invalidateQueries({ queryKey: ['providers'] })}
+            />
           ))}
         </div>
       )}

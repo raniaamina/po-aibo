@@ -12,7 +12,7 @@ async def test_lmstudio_list_models_parses_response():
     from backend.services.providers.lmstudio import LMStudioProvider
     provider = LMStudioProvider(base_url="http://localhost:1234", api_key="")
     mock_response = MagicMock()
-    mock_response.json.return_value = {"data": [{"id": "llama-3"}, {"id": "mistral"}]}
+    mock_response.json.return_value = {"models": [{"key": "llama-3", "type": "llm"}, {"key": "mistral", "type": "llm"}, {"key": "embed", "type": "embeddings"}]}
     mock_response.raise_for_status = MagicMock()
     with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=mock_response)):
         models = await provider.list_models()
@@ -30,3 +30,68 @@ async def test_ollama_list_models_parses_response():
         models = await provider.list_models()
     assert "llama3:8b" in models
     assert "phi3" in models
+
+
+@pytest.mark.asyncio
+async def test_lmstudio_health_check_true_on_2xx():
+    from backend.services.providers.lmstudio import LMStudioProvider
+    provider = LMStudioProvider(base_url="http://localhost:1234")
+    mock_response = MagicMock(status_code=200)
+    with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=mock_response)):
+        assert await provider.health_check() is True
+
+
+@pytest.mark.asyncio
+async def test_lmstudio_health_check_false_on_exception():
+    from backend.services.providers.lmstudio import LMStudioProvider
+    provider = LMStudioProvider(base_url="http://localhost:1234")
+    with patch("httpx.AsyncClient.get", new=AsyncMock(side_effect=Exception("connect"))):
+        assert await provider.health_check() is False
+
+
+def test_set_active_rejects_provider_without_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({"providers": [{"id": "p1", "type": "lmstudio", "label": "x", "base_url": "", "api_key": "", "model": ""}]})
+
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    r = client.post("/providers/active/p1")
+    assert r.status_code == 400
+
+
+def test_delete_active_provider_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [
+            {"id": "p1", "type": "lmstudio", "label": "a", "base_url": "", "api_key": "", "model": "m1"},
+            {"id": "p2", "type": "lmstudio", "label": "b", "base_url": "", "api_key": "", "model": "m2"},
+        ],
+        "active_provider": "p1",
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    r = client.delete("/providers/p1")
+    assert r.status_code == 200
+    assert config.load_settings()["active_provider"] == "p2"
+
+
+def test_delete_last_provider_clears_active(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [{"id": "only", "type": "lmstudio", "label": "x", "base_url": "", "api_key": "", "model": "m"}],
+        "active_provider": "only",
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    r = client.delete("/providers/only")
+    assert r.status_code == 200
+    assert config.load_settings()["active_provider"] is None

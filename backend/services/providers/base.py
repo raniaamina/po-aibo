@@ -8,6 +8,11 @@ class BaseLLMProvider(ABC):
         ...
 
     @abstractmethod
+    async def health_check(self) -> bool:
+        """Return True if the provider endpoint is reachable and authorized."""
+        ...
+
+    @abstractmethod
     async def translate(self, system_prompt: str, text: str, model: str) -> str:
         """Return complete translation string."""
         ...
