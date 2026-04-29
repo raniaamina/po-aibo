@@ -139,6 +139,21 @@ def test_set_model_auto_promotes_when_no_active(tmp_path, monkeypatch):
     assert config.load_settings()["active_provider"] == "p1"
 
 
+def test_build_provider_drops_unknown_kwargs():
+    """Settings may carry fields a provider's __init__ doesn't accept (e.g. base_url
+    on googleai/openai/anthropic, or test_results). build_provider must filter them."""
+    from backend.services.providers import build_provider
+    cfg = {
+        "id": "p1", "type": "googleai", "label": "g",
+        "base_url": "", "api_key": "fake",
+        "model": "gemini-2.0-flash",
+        "test_results": {"gemini-2.0-flash": {"ok": True}},
+    }
+    # Should not raise TypeError about unexpected kwargs
+    p = build_provider(cfg)
+    assert p.api_key == "fake"
+
+
 def test_test_provider_persists_success(tmp_path, monkeypatch):
     monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
     import importlib, backend.config as config
