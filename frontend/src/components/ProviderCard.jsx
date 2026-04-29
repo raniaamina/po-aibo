@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { fetchModels, fetchProviderHealth, setProviderModel, testProvider } from '../api'
+import ModelPicker from './ModelPicker'
 
 function formatRelativeTime(iso) {
   if (!iso) return ''
@@ -69,8 +70,7 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onEdit
 
   useEffect(() => { refresh() }, [refresh])
 
-  async function handleModelSelect(e) {
-    const model = e.target.value
+  async function handleModelSelect(model) {
     await setProviderModel(provider.id, model)
     setTestResult(provider.test_results?.[model] || null)
     onModelChanged?.()
@@ -131,17 +131,14 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onEdit
               Active model: {hasModel ? <strong>{provider.model}</strong> : <em style={{ color: '#c62828' }}>not set</em>}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <select
+              <ModelPicker
                 value={provider.model || ''}
-                onChange={handleModelSelect}
+                models={models}
+                testResults={provider.test_results || {}}
                 disabled={health !== 'online' || loadingModels}
-                style={{ fontSize: 12, padding: '0.35rem 0.5rem', border: '1px solid #ddd', borderRadius: 4, maxWidth: 320, flex: 1 }}
-              >
-                <option value="">
-                  {loadingModels ? 'Loading…' : health !== 'online' ? '— provider offline —' : models.length === 0 ? '— no models —' : '— select model —'}
-                </option>
-                {models.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
+                placeholder={loadingModels ? 'Loading…' : health !== 'online' ? '— provider offline —' : models.length === 0 ? '— no models —' : '— select or search model —'}
+                onChange={handleModelSelect}
+              />
               <button
                 onClick={refresh}
                 disabled={loadingModels || health === 'checking'}
