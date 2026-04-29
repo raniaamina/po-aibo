@@ -13,8 +13,9 @@ const TYPE_DEFAULTS = {
   custom: { base_url: '' },
 }
 
-export default function ProviderForm({ onSave, onCancel }) {
-  const [form, setForm] = useState({
+export default function ProviderForm({ onSave, onCancel, initial }) {
+  const isEdit = !!initial
+  const [form, setForm] = useState(() => initial ? { ...initial } : {
     id: crypto.randomUUID(),
     type: 'lmstudio',
     label: '',
@@ -33,11 +34,11 @@ export default function ProviderForm({ onSave, onCancel }) {
 
   return (
     <div style={{ border: '1px solid #ddd', padding: '1.5rem', borderRadius: 8, marginBottom: '1rem', background: '#fafafa' }}>
-      <h4 style={{ margin: '0 0 1rem' }}>Add Provider</h4>
+      <h4 style={{ margin: '0 0 1rem' }}>{isEdit ? 'Edit Provider' : 'Add Provider'}</h4>
       <div style={{ display: 'grid', gap: '0.75rem', maxWidth: 400 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: 13 }}>
           Type
-          <select value={form.type} onChange={e => handleTypeChange(e.target.value)} style={{ padding: '0.4rem' }}>
+          <select value={form.type} onChange={e => handleTypeChange(e.target.value)} disabled={isEdit} style={{ padding: '0.4rem' }}>
             {PROVIDER_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>

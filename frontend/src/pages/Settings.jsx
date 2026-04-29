@@ -12,6 +12,7 @@ export default function Settings() {
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: fetchSettings })
 
   const [showForm, setShowForm] = useState(false)
+  const [editingProvider, setEditingProvider] = useState(null)
   const [activeTab, setActiveTab] = useState('providers')
   const [globalRules, setGlobalRules] = useState('')
   const [rulesSaved, setRulesSaved] = useState(false)
@@ -34,6 +35,7 @@ export default function Settings() {
       qc.invalidateQueries({ queryKey: ['providers'] })
       qc.invalidateQueries({ queryKey: ['settings'] })
       setShowForm(false)
+      setEditingProvider(null)
     },
   })
   const deleteMutation = useMutation({
@@ -88,8 +90,17 @@ export default function Settings() {
 
       {activeTab === 'providers' && (
         <div>
-          {showForm && <ProviderForm onSave={p => saveMutation.mutate(p)} onCancel={() => setShowForm(false)} />}
-          {!showForm && (
+          {showForm && !editingProvider && (
+            <ProviderForm onSave={p => saveMutation.mutate(p)} onCancel={() => setShowForm(false)} />
+          )}
+          {editingProvider && (
+            <ProviderForm
+              initial={editingProvider}
+              onSave={p => saveMutation.mutate(p)}
+              onCancel={() => setEditingProvider(null)}
+            />
+          )}
+          {!showForm && !editingProvider && (
             <button onClick={() => setShowForm(true)}
               style={{ background: '#2196f3', color: 'white', border: 'none', padding: '0.5rem 1.25rem', borderRadius: 4, cursor: 'pointer', marginBottom: '1rem' }}>
               + Add Provider
@@ -102,6 +113,7 @@ export default function Settings() {
               provider={p}
               isDefault={p.id === activeProviderData}
               onSetDefault={() => handleSetDefault(p.id)}
+              onEdit={() => setEditingProvider(p)}
               onDelete={() => deleteMutation.mutate(p.id)}
               onModelChanged={() => {
                 qc.invalidateQueries({ queryKey: ['providers'] })

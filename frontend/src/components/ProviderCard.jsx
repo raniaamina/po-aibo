@@ -20,7 +20,7 @@ const dotStyle = (state) => ({
   boxShadow: state === 'online' ? '0 0 4px #4caf50' : 'none',
 })
 
-export default function ProviderCard({ provider, isDefault, onSetDefault, onDelete, onModelChanged }) {
+export default function ProviderCard({ provider, isDefault, onSetDefault, onEdit, onDelete, onModelChanged }) {
   const [health, setHealth] = useState('checking') // 'checking' | 'online' | 'offline'
   const [latency, setLatency] = useState(null)
   const [models, setModels] = useState([])
@@ -82,11 +82,13 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onDele
     try {
       const result = await testProvider(provider.id, provider.model)
       setTestResult(result)
+      if (result.ok) setHealth('online')
       onModelChanged?.()
     } catch (e) {
       setTestResult({ ok: false, error: e.message, tested_at: new Date().toISOString() })
     } finally {
       setTesting(false)
+      checkHealth()
     }
   }
 
@@ -207,6 +209,14 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onDele
           >
             {isDefault ? '★ Default' : 'Set as Default'}
           </button>
+          {onEdit && (
+            <button
+              onClick={onEdit}
+              style={{ color: '#555', border: '1px solid #bbb', background: 'none', padding: '0.35rem 0.75rem', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}
+            >
+              Edit
+            </button>
+          )}
           <button
             onClick={onDelete}
             style={{ color: '#f44336', border: '1px solid #f44336', background: 'none', padding: '0.35rem 0.75rem', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}

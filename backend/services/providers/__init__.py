@@ -23,5 +23,5 @@ def build_provider(config: dict) -> BaseLLMProvider:
     if kind not in PROVIDER_CLASSES:
         raise ValueError(f"Unknown provider type: {kind!r}. Valid types: {list(PROVIDER_CLASSES)}")
     cls = PROVIDER_CLASSES[kind]
-    kwargs = {k: v for k, v in config.items() if k not in ("type", "id", "label")}
+    kwargs = {k: v for k, v in config.items() if k not in ("type", "id", "label", "test_results")}
     return cls(**kwargs)
