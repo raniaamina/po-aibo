@@ -44,6 +44,19 @@ export async function fetchProviderHealth(providerId) {
   return r.json()
 }
 
+export async function testProvider(providerId, model) {
+  const r = await fetch(`${BASE}/providers/${providerId}/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}))
+    throw new Error(body.detail || `Failed (${r.status})`)
+  }
+  return r.json()
+}
+
 export async function setProviderModel(id, model) {
   const r = await fetch(`${BASE}/providers/${id}/model`, {
     method: 'PATCH',

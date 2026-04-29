@@ -1,5 +1,14 @@
 import { useState, useEffect, useCallback } from 'react'
-import { fetchModels, fetchProviderHealth, setProviderModel } from '../api'
+import { fetchModels, fetchProviderHealth, setProviderModel, testProvider } from '../api'
+
+function formatRelativeTime(iso) {
+  if (!iso) return ''
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000
+  if (diff < 60) return 'just now'
+  if (diff < 3600) return `${Math.round(diff / 60)}m ago`
+  if (diff < 86400) return `${Math.round(diff / 3600)}h ago`
+  return `${Math.round(diff / 86400)}d ago`
+}
 
 const dotStyle = (state) => ({
   display: 'inline-block',
@@ -18,6 +27,12 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onDele
   const [loadingModels, setLoadingModels] = useState(false)
   const [modelsError, setModelsError] = useState('')
   const [setDefaultError, setSetDefaultError] = useState('')
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState(provider.test_results?.[provider.model] || null)
+
+  useEffect(() => {
+    setTestResult(provider.test_results?.[provider.model] || null)
+  }, [provider.test_results, provider.model])
 
   const checkHealth = useCallback(async () => {
     setHealth('checking')
@@ -57,7 +72,22 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onDele
   async function handleModelSelect(e) {
     const model = e.target.value
     await setProviderModel(provider.id, model)
+    setTestResult(provider.test_results?.[model] || null)
     onModelChanged?.()
+  }
+
+  async function handleTest() {
+    if (!provider.model) return
+    setTesting(true)
+    try {
+      const result = await testProvider(provider.id, provider.model)
+      setTestResult(result)
+      onModelChanged?.()
+    } catch (e) {
+      setTestResult({ ok: false, error: e.message, tested_at: new Date().toISOString() })
+    } finally {
+      setTesting(false)
+    }
   }
 
   async function handleSetDefault() {
@@ -118,10 +148,43 @@ export default function ProviderCard({ provider, isDefault, onSetDefault, onDele
               >
                 ↻
               </button>
+              <button
+                onClick={handleTest}
+                disabled={testing || !hasModel || health !== 'online'}
+                title={!hasModel ? 'Select a model first' : health !== 'online' ? 'Provider offline' : 'Send a ping to verify the model responds'}
+                style={{
+                  padding: '0.3rem 0.7rem',
+                  border: '1px solid #1976d2',
+                  borderRadius: 4,
+                  background: testing ? '#e3f2fd' : 'white',
+                  color: '#1976d2',
+                  cursor: testing || !hasModel || health !== 'online' ? 'not-allowed' : 'pointer',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {testing ? 'Testing…' : 'Test'}
+              </button>
             </div>
             {modelsError && <div style={{ fontSize: 11, color: '#c62828', marginTop: 4 }}>{modelsError}</div>}
             {!hasModel && health === 'online' && models.length > 0 && (
               <div style={{ fontSize: 11, color: '#b26a00', marginTop: 4 }}>⚠ Select a model to activate this provider.</div>
+            )}
+            {testResult && (
+              <div style={{ fontSize: 11, marginTop: 6, color: testResult.ok ? '#2e7d32' : '#c62828' }}>
+                {testResult.ok ? (
+                  <>
+                    ✓ Test OK · {(testResult.latency_ms / 1000).toFixed(2)}s
+                    {testResult.chars_per_sec ? ` · ~${testResult.chars_per_sec} char/s` : ''}
+                    <span style={{ color: '#888', marginLeft: 6 }}>({formatRelativeTime(testResult.tested_at)})</span>
+                  </>
+                ) : (
+                  <>
+                    ✗ Test failed: {testResult.error}
+                    <span style={{ color: '#888', marginLeft: 6 }}>({formatRelativeTime(testResult.tested_at)})</span>
+                  </>
+                )}
+              </div>
             )}
           </div>
         </div>

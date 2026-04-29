@@ -139,6 +139,73 @@ def test_set_model_auto_promotes_when_no_active(tmp_path, monkeypatch):
     assert config.load_settings()["active_provider"] == "p1"
 
 
+def test_test_provider_persists_success(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [{"id": "p1", "type": "lmstudio", "label": "x", "base_url": "http://x", "api_key": "", "model": "qwen"}],
+        "active_provider": "p1",
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.services.providers import lmstudio as lm
+
+    async def fake_translate(self, system, text, model):
+        return "OK"
+    monkeypatch.setattr(lm.LMStudioProvider, "translate", fake_translate)
+
+    client = TestClient(app)
+    r = client.post("/api/providers/p1/test", json={"model": "qwen"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True
+    assert body["model"] == "qwen"
+    assert body["response"] == "OK"
+    saved = config.load_settings()["providers"][0]["test_results"]["qwen"]
+    assert saved["ok"] is True
+
+
+def test_test_provider_persists_failure(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [{"id": "p1", "type": "lmstudio", "label": "x", "base_url": "http://x", "api_key": "", "model": "qwen"}],
+        "active_provider": "p1",
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.services.providers import lmstudio as lm
+
+    async def fake_translate(self, system, text, model):
+        raise RuntimeError("connection refused")
+    monkeypatch.setattr(lm.LMStudioProvider, "translate", fake_translate)
+
+    client = TestClient(app)
+    r = client.post("/api/providers/p1/test", json={"model": "qwen"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert "connection refused" in body["error"]
+    saved = config.load_settings()["providers"][0]["test_results"]["qwen"]
+    assert saved["ok"] is False
+
+
+def test_test_provider_requires_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
+    import importlib, backend.config as config
+    importlib.reload(config)
+    config.save_settings({
+        "providers": [{"id": "p1", "type": "lmstudio", "label": "x", "base_url": "http://x", "api_key": "", "model": ""}],
+    })
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    r = client.post("/api/providers/p1/test", json={})
+    assert r.status_code == 400
+
+
 def test_delete_last_provider_clears_active(tmp_path, monkeypatch):
     monkeypatch.setenv("PO_AIBO_DATA_DIR", str(tmp_path))
     import importlib, backend.config as config

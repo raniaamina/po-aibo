@@ -1,4 +1,6 @@
+import asyncio
 import time
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import backend.config as config
@@ -13,6 +15,11 @@ class ProviderConfig(BaseModel):
     label: str
     base_url: str = ""
     api_key: str = ""
+    model: str = ""
+    test_results: dict = {}
+
+
+class TestRequest(BaseModel):
     model: str = ""
 
 
@@ -112,6 +119,47 @@ def set_provider_model(provider_id: str, body: dict):
         settings["active_provider"] = provider_id
     config.save_settings(settings)
     return {"model": model, "active_provider": settings.get("active_provider")}
+
+
+@router.post("/{provider_id}/test")
+async def test_provider(provider_id: str, body: TestRequest):
+    settings = config.load_settings()
+    provider_cfg = next((p for p in settings.get("providers", []) if p["id"] == provider_id), None)
+    if not provider_cfg:
+        raise HTTPException(404, "Provider not found")
+    model = body.model or provider_cfg.get("model", "")
+    if not model:
+        raise HTTPException(400, "No model specified for this provider")
+
+    started = time.perf_counter()
+    result: dict = {"tested_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        provider = build_provider(provider_cfg)
+        response = await asyncio.wait_for(
+            provider.translate("Reply with the single word OK.", "ping", model),
+            timeout=30.0,
+        )
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        latency_s = latency_ms / 1000 or 1e-9
+        text = (response or "").strip()
+        result.update({
+            "ok": True,
+            "latency_ms": latency_ms,
+            "response": text[:200],
+            "chars_per_sec": round(len(text) / latency_s, 1),
+        })
+    except asyncio.TimeoutError:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        result.update({"ok": False, "latency_ms": latency_ms, "error": "Timed out after 30s"})
+    except Exception as e:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        result.update({"ok": False, "latency_ms": latency_ms, "error": str(e)[:300]})
+
+    # Persist last test result for this provider+model
+    test_results = provider_cfg.setdefault("test_results", {})
+    test_results[model] = result
+    config.save_settings(settings)
+    return {"model": model, **result}
 
 
 @router.post("/active/{provider_id}")
