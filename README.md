@@ -105,3 +105,7 @@ venv/bin/python -m pytest backend/tests/ -v
 # Build frontend production bundle
 cd frontend && npm run build
 ```
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).
