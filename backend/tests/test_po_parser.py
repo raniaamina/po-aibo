@@ -55,3 +55,16 @@ def test_save_po_updates_msgstr(tmp_path):
     reloaded = parse_po_file(out)
     hello = next(e for e in reloaded if e["msgid"] == "Hello")
     assert hello["msgstr"] == "Halo"
+    assert hello["fuzzy"] is False
+
+
+def test_save_po_roundtrips_fuzzy_flag(tmp_path):
+    path = _write_po(SAMPLE_PO)
+    out = tmp_path / "out.po"
+    save_po_file(path, [{"msgid": "Hello", "msgstr": "Halo", "fuzzy": True}], out)
+    reloaded = parse_po_file(out)
+    assert next(e for e in reloaded if e["msgid"] == "Hello")["fuzzy"] is True
+
+    save_po_file(out, [{"msgid": "Hello", "msgstr": "Halo", "fuzzy": False}], out)
+    reloaded2 = parse_po_file(out)
+    assert next(e for e in reloaded2 if e["msgid"] == "Hello")["fuzzy"] is False
