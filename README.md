@@ -51,18 +51,12 @@ venv/bin/uvicorn backend.main:app --reload --port 8000
 cd frontend && npm run dev
 ```
 
-## Standalone Binary & Release
+## Standalone Binary
 
 Build a single-file executable (`dist/po-aibo`):
 
 ```bash
 ./build.sh
-```
-
-Create a clean source release archive (`po-aibo-<version>.zip`):
-
-```bash
-./release.sh
 ```
 
 ## Data Storage
