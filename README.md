@@ -106,6 +106,11 @@ venv/bin/python -m pytest backend/tests/ -v
 cd frontend && npm run build
 ```
 
+## Disclaimer 
+We don't guarantee anything about this tool/extension, so please use it at your own risk. We can't provide 24/7 support if you encounter issues when using this project.
+
+If you find this tool helpful, feel free to support development: [Support Dev on Saweria](https://saweria.co/raniaamina) :")
+
 ## License
 
 Licensed under the [GNU General Public License v3.0](LICENSE).
