@@ -56,7 +56,9 @@ cd frontend && npm run dev
 Build a single-file executable (`dist/po-aibo`):
 
 ```bash
-./build.sh
+cd frontend && npm install && npm run build && cd ..
+venv/bin/pip install pyinstaller
+venv/bin/pyinstaller --clean --noconfirm po-aibo.spec
 ```
 
 ## Data Storage

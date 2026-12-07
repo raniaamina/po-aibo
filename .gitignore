@@ -16,3 +16,4 @@ venv/
 .claude
 docs/
 release.sh
+build.sh
