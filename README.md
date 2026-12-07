@@ -1,15 +1,17 @@
 # po-aibo
 
-A local GUI tool for translating PO (Gettext) files with LLM assistance.
+**PO-AIBO: Your PO Translation Partner** — a local web GUI tool for translating Gettext `.po` files with LLM assistance.
 
 ## Features
 
-- **Live translation** — translate entry by entry with streaming output; approve, edit, or skip each one
-- **Mass translation** — translate all entries at once, then review and edit before export
-- **Glossary** — global and per-project term pairs for consistent translations (import/export CSV or JSON)
-- **Rules** — global rules file (Markdown) injected into every LLM prompt
-- **Multi-provider** — LM Studio and Ollama with auto model detection; OpenAI, Anthropic, OpenRouter, Google AI, and custom OpenAI-compatible endpoints
-- **Tone** — formal or casual translation style
+- **Live Translation & Review** — stream translations entry by entry, edit in auto-resizing textareas, toggle **Review mode** (inspect/edit without auto-calling the LLM), mark entries with native `#, fuzzy`, and navigate via the clickable PO raw viewer (`Next untranslated`, `Fuzzy`, `Last translated`, or jump by index)
+- **Mass Translation** — parallel worker pool (1–16 concurrent requests) with automatic retry pass, Pause/Resume/Stop controls, checkpoint persistence, Find & Replace (`Ctrl+F` / `Ctrl+H`, Match Case), and PO export
+- **Marathon Mode** — select multiple `.po` files from Home and translate them sequentially end-to-end
+- **File Management** — multi-file drag-and-drop upload, natural alphanumeric sorting (`A → Z` / `Z → A`), per-file translation progress bars, direct `.po` download, and **Bulk Download** as a `.zip`
+- **Context-Aware Prompts & Output Sanitizer** — injects PO developer comments and UI locations (`occurrences`) into prompts and strips accidental JSON/dict wrappers without altering placeholders (`{0}`, `%s`)
+- **Glossary & Rules** — global and per-project term pairs (CSV/JSON import & export) and Markdown rules injected into every prompt
+- **Multi-Provider Support** — LM Studio and Ollama with auto model detection; OpenAI, Anthropic, OpenRouter, Google AI, and custom OpenAI-compatible endpoints with health checks, latency response tests, and a searchable model picker
+- **Language & Tone** — configurable source/target languages (with presets and quick overrides in Live/Mass views) and formal or casual tone
 
 ## Requirements
 
@@ -40,6 +42,7 @@ cd frontend && npm install
 Then open **http://localhost:5173** in your browser.
 
 Or start them separately:
+
 ```bash
 # Backend
 venv/bin/uvicorn backend.main:app --reload --port 8000
@@ -48,12 +51,27 @@ venv/bin/uvicorn backend.main:app --reload --port 8000
 cd frontend && npm run dev
 ```
 
+## Standalone Binary & Release
+
+Build a single-file executable (`dist/po-aibo`):
+
+```bash
+./build.sh
+```
+
+Create a clean source release archive (`po-aibo-<version>.zip`):
+
+```bash
+./release.sh
+```
+
 ## Data Storage
 
 All data is stored locally in `~/.po-aibo/`:
+
 ```
 ~/.po-aibo/
-├── settings.json      # API keys, active provider, language, tone
+├── settings.json      # API keys, active provider, test latency, language, tone
 ├── glossary/
 │   ├── global.json    # Global glossary
 │   └── {project}.json # Per-project glossary
@@ -61,10 +79,14 @@ All data is stored locally in `~/.po-aibo/`:
 │   ├── global.md      # Global rules (do not translate URLs, etc.)
 │   └── {project}.md   # Per-project rules
 ├── sessions/          # Mass translation progress (resumable)
-└── uploads/           # Uploaded PO files
+└── uploads/           # Uploaded PO files and *-translated.po outputs
 ```
 
-Override the data directory: `PO_AIBO_DATA_DIR=/path/to/dir ./start.sh`
+Override the data directory:
+
+```bash
+PO_AIBO_DATA_DIR=/path/to/dir ./start.sh
+```
 
 ## Providers
 
@@ -72,17 +94,20 @@ Override the data directory: `PO_AIBO_DATA_DIR=/path/to/dir ./start.sh`
 |----------|------|----------------|
 | LM Studio | Local | Auto-detected |
 | Ollama | Local | Auto-detected |
-| OpenAI | Cloud | Manual |
-| Anthropic | Cloud | Manual |
-| OpenRouter | Cloud | Manual |
-| Google AI | Cloud | Manual |
-| Custom | Any | Manual |
+| OpenAI | Cloud | Live / Searchable |
+| Anthropic | Cloud | Live / Searchable |
+| OpenRouter | Cloud | Live / Searchable |
+| Google AI | Cloud | Live / Searchable |
+| Custom | Any | Live / Manual |
 
-Configure providers in Settings → Providers.
+Configure providers in **Settings → Providers**.
 
 ## Development
 
 ```bash
 # Run backend tests
 venv/bin/python -m pytest backend/tests/ -v
+
+# Build frontend production bundle
+cd frontend && npm run build
 ```
