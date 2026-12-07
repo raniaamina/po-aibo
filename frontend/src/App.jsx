@@ -11,11 +11,26 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <nav style={{ padding: '0.75rem 2rem', borderBottom: '1px solid #e0e0e0', display: 'flex', gap: '1.5rem', alignItems: 'center', background: '#fff' }}>
-          <span style={{ fontWeight: 700, fontSize: 18, color: '#1a1a2e' }}>po-aibo</span>
-          <NavLink to="/" style={({ isActive }) => ({ color: isActive ? '#2196f3' : '#555', textDecoration: 'none' })}>Home</NavLink>
-          <NavLink to="/settings" style={({ isActive }) => ({ color: isActive ? '#2196f3' : '#555', textDecoration: 'none' })}>Settings</NavLink>
+        <nav className="navbar">
+          <NavLink to="/" className="navbar-brand">
+            <img src="/favicon.svg" alt="" width={20} height={20} />
+            <span>po-aibo</span>
+          </NavLink>
+          <NavLink to="/" end className={({ isActive }) => `navbar-link${isActive ? ' active' : ''}`}>Home</NavLink>
+          <NavLink to="/settings" className={({ isActive }) => `navbar-link${isActive ? ' active' : ''}`}>Settings</NavLink>
         </nav>
+        <datalist id="po-lang-presets">
+          <option value="en">English (en)</option>
+          <option value="id">Indonesian (id)</option>
+          <option value="ja">Japanese (ja)</option>
+          <option value="zh">Chinese (zh)</option>
+          <option value="ko">Korean (ko)</option>
+          <option value="fr">French (fr)</option>
+          <option value="de">German (de)</option>
+          <option value="es">Spanish (es)</option>
+          <option value="ar">Arabic (ar)</option>
+          <option value="nl">Dutch (nl)</option>
+        </datalist>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/live/:filename" element={<LiveTranslation />} />

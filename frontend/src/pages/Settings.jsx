@@ -153,12 +153,12 @@ export default function Settings() {
           <div style={{ display: 'grid', gap: '1rem' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: 13 }}>
               Source Language
-              <input value={general.source_lang} onChange={e => setGeneral(p => ({ ...p, source_lang: e.target.value }))}
+              <input list="po-lang-presets" value={general.source_lang} onChange={e => setGeneral(p => ({ ...p, source_lang: e.target.value }))}
                 style={{ padding: '0.4rem', border: '1px solid #ddd', borderRadius: 4 }} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: 13 }}>
               Target Language
-              <input value={general.target_lang} onChange={e => setGeneral(p => ({ ...p, target_lang: e.target.value }))}
+              <input list="po-lang-presets" value={general.target_lang} onChange={e => setGeneral(p => ({ ...p, target_lang: e.target.value }))}
                 style={{ padding: '0.4rem', border: '1px solid #ddd', borderRadius: 4 }} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', fontSize: 13 }}>

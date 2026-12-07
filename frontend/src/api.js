@@ -12,8 +12,46 @@ export async function uploadFile(file) {
   return r.json()
 }
 
+export async function uploadFiles(files) {
+  const fd = new FormData()
+  for (const file of files) {
+    fd.append('files', file)
+  }
+  const r = await fetch(`${BASE}/files/upload`, { method: 'POST', body: fd })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}))
+    throw new Error(body.detail || `Upload failed (${r.status})`)
+  }
+  return r.json()
+}
+
+export function downloadUrl(filename) {
+  return `${BASE}/files/${encodeURIComponent(filename)}/download`
+}
+
+export async function bulkDownload(filenames) {
+  const r = await fetch(`${BASE}/files/bulk-download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames }),
+  })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}))
+    throw new Error(body.detail || `Bulk download failed (${r.status})`)
+  }
+  const blob = await r.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'po-translations.zip'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 export async function deleteFile(filename) {
-  return fetch(`${BASE}/files/${filename}`, { method: 'DELETE' })
+  return fetch(`${BASE}/files/${encodeURIComponent(filename)}`, { method: 'DELETE' })
 }
 
 export async function fetchProviders() {
@@ -129,12 +167,47 @@ export async function saveRules(scope, content) {
   return r.json()
 }
 
-export function massTranslateStream(filename, project, { model = '', fresh = false } = {}) {
+export function massTranslateStream(
+  filename,
+  project,
+  { model = '', fresh = false, concurrency = 4, sourceLang = '', targetLang = '' } = {},
+) {
   return fetch(`${BASE}/translate/mass/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename, project, model, fresh }),
+    body: JSON.stringify({
+      filename,
+      project,
+      model,
+      fresh,
+      concurrency,
+      source_lang: sourceLang || null,
+      target_lang: targetLang || null,
+    }),
   })
+}
+
+export async function pauseMassTranslate(project) {
+  const r = await fetch(`${BASE}/translate/mass/pause/${encodeURIComponent(project)}`, { method: 'POST' })
+  return r.json()
+}
+
+export async function resumeMassTranslate(project) {
+  const r = await fetch(`${BASE}/translate/mass/resume/${encodeURIComponent(project)}`, { method: 'POST' })
+  return r.json()
+}
+
+export async function replaceInMass(filename, project, find, replace, matchCase = false) {
+  const r = await fetch(`${BASE}/translate/replace`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename, project, find, replace, match_case: matchCase }),
+  })
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}))
+    throw new Error(body.detail || `Replace failed (${r.status})`)
+  }
+  return r.json()
 }
 
 export async function clearTranslations(filename) {
@@ -153,11 +226,11 @@ export async function getMassSession(project) {
   return r.json()
 }
 
-export async function approveEntry(filename, msgid, msgstr) {
+export async function approveEntry(filename, msgid, msgstr, fuzzy = false) {
   const r = await fetch(`${BASE}/translate/live/approve`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename, msgid, msgstr }),
+    body: JSON.stringify({ filename, msgid, msgstr, fuzzy }),
   })
   return r.json()
 }
